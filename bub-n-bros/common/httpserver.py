@@ -105,6 +105,9 @@ class HTTPRequestError(Exception):
     pass
 
 class MiniHandler(SimpleHTTPRequestHandler):
+    # a connection that sends nothing must not hang the single-threaded
+    # server (the game loop, or the meta-server) for ever
+    timeout = 10
 
     def send_head(self, query=''):
         addr, host, path, query1, fragment = urllib.parse.urlsplit(self.path)
@@ -133,19 +136,12 @@ class MiniHandler(SimpleHTTPRequestHandler):
         except HTTPRequestError as e:
             self.send_error(500, str(e))
             return None
-        except:
-            f = StringIO()
+        except Exception:
+            # the details go to the log, not to whoever made the request
             import traceback
-            traceback.print_exc(file=f)
-            sys.stderr.write(f.getvalue())
-            data = htmlquote(f.getvalue())
-            data = data.replace('\n', '<br>\n')
-            # (Python 3's send_error() writes a complete response with a
-            # Content-Length, so build the error page by hand instead)
-            self.send_response(500)
-            self.send_header("Content-type", 'text/html')
-            self.end_headers()
-            return StringIO('<h1>Internal Server Error</h1><hr><p>'+data+'</p>')
+            traceback.print_exc()
+            self.send_error(500)
+            return None
         if ctype is None:
             ctype = self.guess_type(self.translate_path(self.path))
         elif f is None:
