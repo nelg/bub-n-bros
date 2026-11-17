@@ -75,6 +75,33 @@ class Launch(unittest.TestCase):
         self.assertRaises(HTTPRequestError, httppages.PageServer.joinloader,
                           pages, {}, host=['example.org'], port=['80x'])
 
+    def test_options_page_shows_the_meta_server(self):
+        # unset: the default; set: the value; emptied on purpose: empty
+        for saved, shown in ((None, 'bubble.aiei.ch'), ('', ''),
+                             ('meta.example.org', 'meta.example.org')):
+            pages = FakePages({} if saved is None else {'metaserver': saved})
+            pages.graphicmodeslist = lambda: \
+                httppages.PageServer.graphicmodeslist(pages)
+            pages.soundmodeslist = lambda: \
+                httppages.PageServer.soundmodeslist(pages)
+            f, ctype = httppages.PageServer.optionsloader(pages, {})
+            page = ''.join(iter(f.read, ''))  # the page comes in pieces
+            self.assertIn('name="metaserver" value="%s"' % shown, page)
+
+    def test_command_line_ports_win_over_saved_options(self):
+        # bb.py --port HTTP=18100: the control page must not fall back to
+        # the default 8000 when the saved options are loaded
+        import msgstruct
+        saved = dict(msgstruct.PORTS)
+        self.addCleanup(lambda: (msgstruct.PORTS.clear(),
+                                 msgstruct.PORTS.update(saved)))
+        msgstruct.PORTS.clear()
+        msgstruct.PORTS['HTTP'] = 18100
+        pages = FakePages({'port_HTTP': '18200', 'port_LISTEN': '18300'})
+        pages.cmdlineports = dict(msgstruct.PORTS)
+        httppages.PageServer.reloadports(pages)
+        self.assertEqual(msgstruct.PORTS, {'HTTP': 18100, 'LISTEN': 18300})
+
     def test_host_names(self):
         for host in ('example.org', '192.168.1.5', 'my-host', '[::1]'):
             self.assertTrue(httppages.HOST_RE.match(host), host)
@@ -88,6 +115,69 @@ class Launch(unittest.TestCase):
         pages.Game = Game
         self.assertRaises(HTTPRequestError, httppages.PageServer.startgame,
                           pages)
+
+
+class OneWindow(unittest.TestCase):
+
+    def setUp(self):
+        self.launched = []
+        self.addCleanup(setattr, httppages, 'schedule_launch',
+                        httppages.schedule_launch)
+        httppages.schedule_launch = self.launched.append
+        self.addCleanup(setattr, httppages, 'client_pid', None)
+
+    def join(self):
+        pages = FakePages({})
+        pages.metaserverpage = lambda headers: 'http://meta.example/?x=1'
+        return httppages.PageServer.joinloader(
+            pages, {}, host=['example.org'], port=['1234'], m=['1'])
+
+    def test_second_click_opens_no_second_window(self):
+        import subprocess
+        # a window that writes 'raised' when asked to come to the front
+        window = subprocess.Popen(
+            [sys.executable, '-c',
+             'import signal, sys, time\n'
+             'signal.signal(signal.SIGUSR1, lambda *a: print("raised", flush=True))\n'
+             'print("ready", flush=True)\n'
+             'time.sleep(30)\n'], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(window.wait)
+        self.addCleanup(window.kill)
+        self.assertEqual(window.stdout.readline(), 'ready\n')
+        httppages.client_pid = window.pid
+        f, url = self.join()
+        self.assertEqual(self.launched, [])
+        self.assertIn('already+open', url)
+        self.assertEqual(window.stdout.readline(), 'raised\n')
+        window.stdout.close()
+
+    def test_closed_window_is_collected(self):
+        import subprocess
+        window = subprocess.Popen([sys.executable, '-c', 'pass'])
+        os.waitid(os.P_PID, window.pid, os.WEXITED | os.WNOWAIT)
+        httppages.client_pid = window.pid
+        f, url = self.join()
+        self.assertEqual(len(self.launched), 1)
+        self.assertIsNone(httppages.client_pid)   # no zombie left
+        self.assertRaises(ChildProcessError, os.waitpid, window.pid, 0)
+
+
+class StopClosesWindow(unittest.TestCase):
+
+    def test_stop_closes_the_game_window(self):
+        import subprocess
+        window = subprocess.Popen([sys.executable, '-c',
+                                   'import time; time.sleep(30)'])
+        self.addCleanup(window.wait)
+        httppages.client_pid = window.pid
+        self.addCleanup(setattr, httppages, 'client_pid', None)
+        httppages.close_client()
+        self.assertIsNone(httppages.client_pid)
+        self.assertRaises(ChildProcessError, os.waitpid, window.pid, 0)
+
+    def test_nothing_to_close(self):
+        httppages.client_pid = None
+        httppages.close_client()          # no error
 
 
 class ConfigFile(unittest.TestCase):
