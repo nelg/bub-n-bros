@@ -1129,7 +1129,7 @@ def openhttpsocket(ServerClass=None, HandlerClass=None,
   s = findsocket('HTTP')
   if s is None:
     if ServerClass is None:
-      from http.server import HTTPServer as ServerClass
+      from httpserver import ThreadedServer as ServerClass
     if HandlerClass is None:
       try:
           from . import javaserver
@@ -1156,7 +1156,10 @@ def openhttpsocket(ServerClass=None, HandlerClass=None,
       else:
         raise
     s = httpd.socket
-    addsocket('HTTP', s, httpd.handle_request)
+    addsocket('HTTP', s)
+    import httpserver
+    caller = httpserver.serve_in_threads(httpd)
+    addsocket('HTTPLOOP', caller.wakesock, caller.run_pending, port=0)
   return s
 
 BROADCAST_PORT_RANGE = range(18000, 19000)
