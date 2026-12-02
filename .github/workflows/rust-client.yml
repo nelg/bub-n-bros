@@ -50,10 +50,7 @@ jobs:
             target: aarch64-apple-darwin
             binary: bubbros-client
             server: bubnbros-server
-          - os: macos-13
-            target: x86_64-apple-darwin
-            binary: bubbros-client
-            server: bubnbros-server
+          # (no Intel Mac build: GitHub has no macos-13 runners any more)
     runs-on: ${{ matrix.os }}
     defaults:
       run:
