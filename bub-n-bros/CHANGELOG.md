@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.5.0 (2026-12-02)
 
 ### Added
 
@@ -10,6 +10,8 @@
   queues; the server code is unchanged), for playing alone or with
   several players on one keyboard.  Sound effects and music are decoded
   by the page itself, so that they play in every browser.
+  It is on the website ("Play in your browser"), and releases include it
+  as `bubbros-web-VERSION.zip`.
 
 ## 2.4.0 (2026-11-24)
 

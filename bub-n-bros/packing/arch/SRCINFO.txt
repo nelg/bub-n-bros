@@ -1,6 +1,6 @@
 pkgbase = bubbros
 	pkgdesc = Bubble Bobble clone for up to 10 players
-	pkgver = 2.4.0
+	pkgver = 2.5.0
 	pkgrel = 1
 	url = https://github.com/nelg/bub-n-bros
 	arch = x86_64
@@ -19,7 +19,7 @@ pkgbase = bubbros
 	makedepends = libglvnd
 	makedepends = libxi
 	options = !makeflags
-	source = git+https://github.com/nelg/bub-n-bros.git#tag=v2.4.0
+	source = git+https://github.com/nelg/bub-n-bros.git#tag=v2.5.0
 	sha256sums = SKIP
 
 pkgname = bubbros-python

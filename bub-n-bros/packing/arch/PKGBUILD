@@ -16,7 +16,7 @@
 
 pkgbase=bubbros
 pkgname=('bubbros-python' 'bubbros-server-portable' 'bubbros-portable')
-pkgver=2.4.0
+pkgver=2.5.0
 pkgrel=1
 pkgdesc="Bubble Bobble clone for up to 10 players"
 arch=('x86_64')

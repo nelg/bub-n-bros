@@ -27,7 +27,7 @@
 %global others %(for v in python server-portable portable; do [ $v = %{variant} ] || printf 'bubbros-%%s ' $v; done)
 
 Name:           bubbros-%{variant}
-Version:        2.4.0
+Version:        2.5.0
 Release:        1%{?dist}
 License:        MIT AND Artistic-2.0
 URL:            https://github.com/nelg/bub-n-bros
@@ -138,6 +138,9 @@ done
 %endif
 
 %changelog
+* Wed Dec 02 2026 Glen Ogilvie <nelg@users.noreply.github.com> - 2.5.0-1
+- the Rust client in a web browser (built separately, see rust-client/web)
+
 * Tue Nov 24 2026 Glen Ogilvie <nelg@users.noreply.github.com> - 2.4.0-1
 - Python 3 port, full screen, Rust client with play alone mode
 - three packages: python, server-portable, portable
