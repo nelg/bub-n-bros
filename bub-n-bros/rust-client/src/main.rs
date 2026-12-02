@@ -9,6 +9,7 @@ mod files;
 mod game;
 mod proto;
 mod menu;
+mod net;
 mod single;
 mod solo;
 
@@ -220,10 +221,15 @@ fn draw_help(vp: Rect, solo: bool) {
     const KEYS: [&str; 2] = ["F11: full screen    Esc: leave full screen / quit",
                              "F7 / F8: volume down / up    F9: mute"];
     let mut lines: Vec<&str> = Vec::new();
-    if solo {
-        lines.push(SOLO);
+    if net::WEB {
+        lines.push("The game server runs in this page, just for you");
+        lines.push("F11: full screen    F7 / F8: volume down / up    F9: mute");
+    } else {
+        if solo {
+            lines.push(SOLO);
+        }
+        lines.extend_from_slice(&KEYS);
     }
-    lines.extend_from_slice(&KEYS);
     let size = (vp.h / 25.0).clamp(12.0, 32.0);
     let width = lines.iter()
         .map(|l| measure_text(l, None, size as u16, 1.0).width)
@@ -268,7 +274,7 @@ async fn run(mut game: Game, mut fullscreen: bool, zoom: f32, solo: bool) {
             next_report += 10.0;
         }
 
-        if game.defined && !fullscreen && requested_size != (gw, gh) {
+        if game.defined && !fullscreen && !net::WEB && requested_size != (gw, gh) {
             request_new_screen_size(gw * zoom, gh * zoom);
             requested_size = (gw, gh);
         }
@@ -280,8 +286,8 @@ async fn run(mut game: Game, mut fullscreen: bool, zoom: f32, solo: bool) {
                 || (key == KeyCode::Enter && alt)
                 || (key == KeyCode::KpEnter && alt)
                 || (key == KeyCode::Escape && fullscreen);
-            if key == KeyCode::Escape && !fullscreen {
-                // Esc leaves full screen, or else quits
+            if key == KeyCode::Escape && !fullscreen && !net::WEB {
+                // Esc leaves full screen, or else quits (not in a web page)
                 solo::stop();
                 std::process::exit(0);
             }
@@ -301,7 +307,10 @@ async fn run(mut game: Game, mut fullscreen: bool, zoom: f32, solo: bool) {
                 swallowed.push(key);
                 continue;
             }
-            if toggle {
+            if toggle && net::WEB {
+                // in a web page, the page switches full screen (F11, Alt+Enter)
+                swallowed.push(key);
+            } else if toggle {
                 fullscreen = !fullscreen;
                 set_fullscreen(fullscreen);
                 if !fullscreen {
@@ -360,8 +369,15 @@ async fn run(mut game: Game, mut fullscreen: bool, zoom: f32, solo: bool) {
                 ..Default::default()
             });
         } else {
-            draw_text(&format!("Connecting to {}...", game.gameident),
-                      20.0, 40.0, 24.0, WHITE);
+            let status = net::page_status();
+            let text = if !status.is_empty() {
+                status
+            } else if game.gameident.is_empty() {
+                "Starting the game...".to_string()
+            } else {
+                format!("Connecting to {}...", game.gameident)
+            };
+            draw_text(&text, 20.0, 40.0, 24.0, WHITE);
         }
         if game.defined && !game.has_local_player() {
             draw_help(vp, solo);
@@ -401,7 +417,7 @@ fn main() {
     };
     // play alone: when asked to (--solo), or when the client is started
     // without any argument and no server runs on this computer
-    let mut solo = args.solo;
+    let mut solo = args.solo || net::WEB;
     if !solo && args.no_arguments {
         if discovery::pick(&["127.0.0.1"], 2).is_none() {
             eprintln!("No game server on this computer: playing alone.");
@@ -421,7 +437,12 @@ fn main() {
 
     if solo {
         // play alone: the window opens first, to choose what to play
-        let cache = args.cachedir.clone().unwrap_or_else(|| std::env::temp_dir().join("bubnbros"));
+        // (no files in a web page: std::env::temp_dir() would panic there)
+        let cache = match (&args.cachedir, net::WEB) {
+            (Some(dir), _) => dir.clone(),
+            (None, true) => PathBuf::new(),
+            (None, false) => std::env::temp_dir().join("bubnbros"),
+        };
         let preset = args.level.clone().map(|level| solo::Settings {
             level, unlimited_lives: args.unlimited_lives });
         let initial = solo::Settings {
@@ -438,6 +459,18 @@ fn main() {
             };
             menu::message("Starting the game server...").await;
             menu::message("Starting the game server...").await;
+            #[cfg(target_arch = "wasm32")]
+            {
+                // in a web page: the page runs the game server itself
+                let _ = (&cache, &cachedir);
+                let conn = net::start_page_server(&settings.level, settings.unlimited_lives);
+                match Game::new(conn, opts, None) {
+                    Ok(game) => run(game, fullscreen, zoom, true).await,
+                    Err(e) => menu::error(&format!("Cannot start the game:\n{}", e)).await,
+                }
+                return;
+            }
+            #[allow(unreachable_code)]
             let addr = match solo::start(&cache, &settings) {
                 Ok(a) => a,
                 Err(e) => {
@@ -449,7 +482,7 @@ fn main() {
             eprintln!("connecting to {}...", addr);
             let game = TcpStream::connect_timeout(&addr, Duration::from_secs(10))
                 .map_err(|e| e.to_string())
-                .and_then(|tcp| Game::new(tcp, opts, cachedir).map_err(|e| e.to_string()));
+                .and_then(|tcp| Game::new(net::Conn::Tcp(tcp), opts, cachedir).map_err(|e| e.to_string()));
             match game {
                 Ok(game) => run(game, fullscreen, zoom, true).await,
                 Err(e) => {
@@ -473,7 +506,7 @@ fn main() {
             std::process::exit(1)
         }
     };
-    let game = match Game::new(tcp, args.opts, args.cachedir) {
+    let game = match Game::new(net::Conn::Tcp(tcp), args.opts, args.cachedir) {
         Ok(g) => g,
         Err(e) => {
             eprintln!("{}", e);

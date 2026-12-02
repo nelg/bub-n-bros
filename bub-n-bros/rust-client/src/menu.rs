@@ -29,7 +29,7 @@ pub async fn choose(initial: Settings) -> Option<Settings> {
     let start_row = LEVELS.len() + 1;
     let mut focus = choice;
     loop {
-        if is_quit_requested() || is_key_pressed(KeyCode::Escape) {
+        if is_quit_requested() || (is_key_pressed(KeyCode::Escape) && !crate::net::WEB) {
             return None;
         }
         let (sw, sh) = (screen_width(), screen_height());

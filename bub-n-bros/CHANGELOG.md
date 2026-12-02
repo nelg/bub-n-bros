@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The Rust client runs in a web browser (`rust-client/web/`): a static
+  page where the normal Python game server runs inside the page with
+  Pyodide (`packing/web/webgame.py` replaces its sockets with message
+  queues; the server code is unchanged), for playing alone or with
+  several players on one keyboard.  Sound effects and music are decoded
+  by the page itself, so that they play in every browser.
+
 ## 2.4.0 (2026-11-24)
 
 ### Added

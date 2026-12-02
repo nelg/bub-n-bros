@@ -100,6 +100,28 @@ BUBNBROS_SERVER_BINARY=$PWD/../packing/pyinstaller/dist/bubnbros-server \
 
 The server's messages go to `play-alone-server.log` in the cache folder.
 
+## In a web browser
+
+`web/build.sh` builds the client for WebAssembly into `dist/web/`, a
+static page that plays alone in the browser: the page runs the normal
+Python game server itself, with [Pyodide](https://pyodide.org) (Python
+for WebAssembly, loaded from cdn.jsdelivr.net) in a background worker.
+`packing/web/webgame.py` swaps the server's sockets for message queues,
+so the server code is unchanged, and the client talks to it through the
+page (`src/net.rs`, `web/bubbros.js`) instead of a socket.
+
+```bash
+pacman -S rust-wasm      # or: rustup target add wasm32-unknown-unknown
+web/build.sh
+python3 -m http.server -d dist/web 8000      # then open http://localhost:8000
+```
+
+The first visit downloads Python (about 10 MB) and the game data (about
+12 MB).  It needs WebGL; joining games on other computers is not
+possible from a web page (no sockets).  `packing/web/webgame_tcp_test.py`
+runs the same in-page server with a normal Python and TCP, to try it with
+the desktop client.
+
 ## Building
 
 The client is an ordinary Cargo project with no build script of its own:

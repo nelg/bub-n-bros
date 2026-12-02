@@ -5,7 +5,7 @@ use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop
 use crate::files::DataStore;
 use std::collections::HashMap;
 use std::future::Future;
-use std::pin::pin;
+use std::pin::{pin, Pin};
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 /// Run a future that is known to complete immediately (sound loading is
@@ -53,16 +53,49 @@ pub fn wav_info(data: &[u8]) -> Option<WavInfo> {
     None
 }
 
-pub fn load_wav(data: &[u8]) -> Option<Sound> {
-    let info = wav_info(data)?;
-    if info.duration <= 0.0 {
-        return None;
+/// A sound being decoded.  On the desktop it is ready at once; in a web
+/// page the browser decodes it in the background, and it is ready a few
+/// frames later (macroquad's loader waits for it frame by frame).
+pub enum Load {
+    Ready(Sound),
+    Pending(Pin<Box<dyn Future<Output = Result<Sound, macroquad::Error>>>>),
+    Failed,
+}
+
+impl Load {
+    /// Poll again (once per frame); the result replaces self.
+    fn poll(self) -> Load {
+        match self {
+            Load::Pending(mut f) => {
+                // the decoder panics on broken files: be careful
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| now(f.as_mut())));
+                match r {
+                    Ok(Some(Ok(s))) => Load::Ready(s),
+                    Ok(None) => Load::Pending(f),
+                    _ => Load::Failed,
+                }
+            }
+            other => other,
+        }
     }
-    // the decoder panics on broken files: be careful
-    std::panic::catch_unwind(|| now(load_sound_from_bytes(data)))
-        .ok()
-        .flatten()
-        .and_then(|r| r.ok())
+}
+
+/// Start decoding a WAV file.
+pub fn start_load(data: Vec<u8>) -> Load {
+    match wav_info(&data) {
+        Some(info) if info.duration > 0.0 => {}
+        _ => return Load::Failed,
+    }
+    Load::Pending(Box::pin(async move { load_sound_from_bytes(&data).await })).poll()
+}
+
+/// Decode a WAV file now (desktop); None if it is broken, or still being
+/// decoded (web page).
+pub fn load_wav(data: &[u8]) -> Option<Sound> {
+    match start_load(data.to_vec()) {
+        Load::Ready(s) => Some(s),
+        _ => None,
+    }
 }
 
 /// The volume can go above 100% (louder, at the risk of some distortion).
@@ -138,6 +171,9 @@ pub struct Audio {
     pub music_enabled: bool,
     /// sample code -> sound
     pub samples: HashMap<i64, Sound>,
+    /// sound effects and whole music files still being decoded (web page)
+    loading_samples: Vec<(i64, Load)>,
+    loading_musics: HashMap<i64, Load>,
     /// music file id -> whole sound, once completely downloaded
     pub musics: HashMap<i64, Sound>,
     /// current music: list of file ids and index to loop from
@@ -159,6 +195,8 @@ impl Audio {
             enabled,
             music_enabled: enabled && music_enabled,
             samples: HashMap::new(),
+            loading_samples: Vec::new(),
+            loading_musics: HashMap::new(),
             musics: HashMap::new(),
             playlist: Vec::new(),
             loop_from: 0,
@@ -177,6 +215,41 @@ impl Audio {
         if self.fade.is_none() {
             if let Some(p) = &self.playing {
                 set_sound_volume(&p.sound, self.effective_music_volume());
+            }
+        }
+    }
+
+    /// A sound effect from the server (a WAV file).
+    pub fn add_sample(&mut self, code: i64, data: Vec<u8>) {
+        match start_load(data) {
+            Load::Ready(s) => {
+                self.samples.insert(code, s);
+            }
+            Load::Failed => {}
+            pending => self.loading_samples.push((code, pending)),
+        }
+    }
+
+    /// Sounds being decoded in a web page: keep the finished ones.
+    fn poll_loading(&mut self) {
+        for (code, load) in std::mem::take(&mut self.loading_samples) {
+            match load.poll() {
+                Load::Ready(s) => {
+                    self.samples.insert(code, s);
+                }
+                Load::Failed => {}
+                pending => self.loading_samples.push((code, pending)),
+            }
+        }
+        for (id, load) in std::mem::take(&mut self.loading_musics) {
+            match load.poll() {
+                Load::Ready(s) => {
+                    self.musics.insert(id, s);
+                }
+                Load::Failed => {}
+                pending => {
+                    self.loading_musics.insert(id, pending);
+                }
             }
         }
     }
@@ -245,6 +318,7 @@ impl Audio {
     /// SEGMENT_SECONDS, each started when the previous one ends and its
     /// data has arrived.
     pub fn update(&mut self, time: f64, store: &DataStore) {
+        self.poll_loading();
         if !self.music_enabled {
             return;
         }
@@ -297,12 +371,20 @@ impl Audio {
 
         // the whole file, if we have it
         if pos == 0 {
-            if !self.musics.contains_key(&id) {
+            if !self.musics.contains_key(&id) && !self.loading_musics.contains_key(&id) {
                 if let Some(f) = store.files.get(&id) {
                     if let Some(info) = f.slice(0, 256).and_then(|h| wav_info(&h)) {
                         if f.pending.is_empty() && f.contiguous_len() >= info.file_size {
-                            if let Some(s) = f.slice(0, info.file_size).and_then(|d| load_wav(&d)) {
-                                self.musics.insert(id, s);
+                            if let Some(d) = f.slice(0, info.file_size) {
+                                match start_load(d) {
+                                    Load::Ready(s) => {
+                                        self.musics.insert(id, s);
+                                    }
+                                    Load::Failed => {}
+                                    pending => {
+                                        self.loading_musics.insert(id, pending);
+                                    }
+                                }
                             }
                         }
                     }
@@ -321,7 +403,12 @@ impl Audio {
             }
         }
 
-        // otherwise the next piece, once it has been downloaded
+        // otherwise the next piece, once it has been downloaded (not in a
+        // web page: decoding takes a few frames there, and the server in the
+        // page sends the whole file within moments)
+        if crate::net::WEB {
+            return;
+        }
         let f = match store.files.get(&id) {
             Some(f) => f,
             None => return,

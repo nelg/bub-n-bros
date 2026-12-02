@@ -1,0 +1,5 @@
+# The browser build (web/build.sh): the functions that macroquad's loader
+# and the page provide are imports of the WebAssembly module, which newer
+# Rust versions only accept when told to.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

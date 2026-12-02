@@ -8,7 +8,9 @@ use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress};
 use macroquad::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpStream, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
+
+use crate::net::Conn;
 
 pub const TASKBAR_HEIGHT: f32 = 48.0;
 /// Switch to frames over TCP if UDP delivers less than this ratio.
@@ -65,8 +67,9 @@ pub struct Options {
 }
 
 pub struct Game {
-    tcp: TcpStream,
+    tcp: Conn,
     server: SocketAddr,
+    welcomed: bool, // got the server's welcome line
     inbuf: Vec<u8>,
     outbuf: Vec<u8>,
     pub gameident: String,
@@ -105,6 +108,30 @@ pub struct Game {
     taskbarfree: bool,
     taskbartimeout: Option<f64>,
     pub animated: bool,
+}
+
+enum Welcome {
+    Incomplete,
+    NotAGameServer,
+    /// the game's name, and the bytes used
+    Done(String, usize),
+}
+
+/// The server's first line (MSG_WELCOME) and the game's name after it.
+fn parse_welcome(buf: &[u8]) -> Welcome {
+    let n = MSG_WELCOME.len().min(buf.len());
+    if buf[..n] != MSG_WELCOME[..n] {
+        return Welcome::NotAGameServer;
+    }
+    if buf.len() < MSG_WELCOME.len() {
+        return Welcome::Incomplete;
+    }
+    let tail = &buf[MSG_WELCOME.len()..];
+    match tail.iter().position(|&c| c == b'\n') {
+        Some(i) => Welcome::Done(String::from_utf8_lossy(&tail[..i]).trim().to_string(),
+                                 MSG_WELCOME.len() + i + 1),
+        None => Welcome::Incomplete,
+    }
 }
 
 fn decode_ppm(data: &[u8]) -> Option<(u16, u16, &[u8])> {
@@ -174,34 +201,38 @@ fn inflate_stream(d: &mut Decompress, data: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Game {
-    pub fn new(mut tcp: TcpStream, opts: Options, cachedir: Option<std::path::PathBuf>)
+    pub fn new(mut tcp: Conn, opts: Options, cachedir: Option<std::path::PathBuf>)
                -> std::io::Result<Game> {
         let server = tcp.peer_addr()?;
-        let _ = tcp.set_nodelay(true);
-        // read the welcome line and the game name
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 256];
-        loop {
-            let n = tcp.read(&mut chunk)?;
-            if n == 0 {
-                return Err(std::io::Error::new(ErrorKind::UnexpectedEof, "connexion closed"));
-            }
-            buf.extend_from_slice(&chunk[..n]);
-            if buf.len() >= MSG_WELCOME.len() {
-                if &buf[..MSG_WELCOME.len()] != MSG_WELCOME {
-                    return Err(std::io::Error::new(ErrorKind::InvalidData,
-                                                   "connected to something not a game server"));
+        tcp.set_nodelay();
+        // read the welcome line and the game name (in the browser, the
+        // server is still starting: poll() reads it later)
+        let mut gameident = String::new();
+        let mut inbuf = Vec::new();
+        let welcomed = !tcp.is_page();
+        if welcomed {
+            let mut chunk = [0u8; 256];
+            loop {
+                let n = tcp.read(&mut chunk)?;
+                if n == 0 {
+                    return Err(std::io::Error::new(ErrorKind::UnexpectedEof, "connexion closed"));
                 }
-                if buf[MSG_WELCOME.len()..].contains(&b'\n') {
-                    break;
+                inbuf.extend_from_slice(&chunk[..n]);
+                match parse_welcome(&inbuf) {
+                    Welcome::Incomplete => continue,
+                    Welcome::NotAGameServer => {
+                        return Err(std::io::Error::new(ErrorKind::InvalidData,
+                                                       "connected to something not a game server"));
+                    }
+                    Welcome::Done(ident, used) => {
+                        gameident = ident;
+                        inbuf.drain(..used);
+                        break;
+                    }
                 }
             }
+            eprintln!("connected to {:?}.", gameident);
         }
-        let tail = &buf[MSG_WELCOME.len()..];
-        let n = tail.iter().position(|&c| c == b'\n').unwrap();
-        let gameident = String::from_utf8_lossy(&tail[..n]).trim().to_string();
-        let inbuf = tail[n + 1..].to_vec();
-        eprintln!("connected to {:?}.", gameident);
         tcp.set_nonblocking(true)?;
 
         let mut audio = Audio::new(opts.sound, opts.music);
@@ -209,7 +240,7 @@ impl Game {
         audio.music_volume = opts.music_volume;
         let udpsock_low = if opts.udp_mode == UdpMode::Auto { Some(0) } else { None };
         let mut game = Game {
-            tcp, server, inbuf, outbuf: Vec::new(), gameident, closed: None,
+            tcp, server, welcomed, inbuf, outbuf: Vec::new(), gameident, closed: None,
             width: 640.0, height: 480.0, defined: false, initlevel: 0,
             bitmaps: HashMap::new(), icons: HashMap::new(),
             data: DataStore::new(cachedir), pending_samples: HashMap::new(), audio,
@@ -269,6 +300,21 @@ impl Game {
                 Err(e) => {
                     self.closed = Some(format!("recv: {}", e));
                     break;
+                }
+            }
+        }
+        if !self.welcomed {
+            match parse_welcome(&self.inbuf) {
+                Welcome::Incomplete => return,
+                Welcome::NotAGameServer => {
+                    self.closed = Some("connected to something not a game server".into());
+                    return;
+                }
+                Welcome::Done(ident, used) => {
+                    eprintln!("connected to {:?}.", ident);
+                    self.gameident = ident;
+                    self.inbuf.drain(..used);
+                    self.welcomed = true;
                 }
             }
         }
@@ -464,8 +510,8 @@ impl Game {
                 match v.get(1) {
                     Some(Value::Bytes(b)) => {
                         if self.audio.enabled {
-                            if let Some(s) = inflate(b).and_then(|d| audio::load_wav(&d)) {
-                                self.audio.samples.insert(code, s);
+                            if let Some(d) = inflate(b) {
+                                self.audio.add_sample(code, d);
                             }
                         }
                     }
@@ -629,9 +675,7 @@ impl Game {
             self.pending_samples.remove(&code);
             if self.audio.enabled {
                 let data = self.data.files[&fid].read();
-                if let Some(s) = audio::load_wav(&data) {
-                    self.audio.samples.insert(code, s);
-                }
+                self.audio.add_sample(code, data);
             }
         }
     }
