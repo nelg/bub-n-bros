@@ -48,10 +48,10 @@
   // ---------------------------------------------------------------- recommendations
 
   const PKG = {
-    ubuntu: { suffix: "_2.4.0-1_amd64-ubuntu-24.04.deb", sep: "_", install: (f) => "sudo apt install ./" + f, name: "Ubuntu" },
-    debian: { suffix: "_2.4.0-1_amd64-debian-trixie.deb", sep: "_", install: (f) => "sudo apt install ./" + f, name: "Debian" },
-    fedora: { suffix: "-2.4.0-1.fc45.x86_64.fedora.rpm", sep: "-", install: (f) => "sudo dnf install ./" + f, name: "Fedora" },
-    openmandriva: { suffix: "-2.4.0-1-omv2590.znver1.openmandriva.rpm", sep: "-", install: (f) => "sudo dnf install ./" + f, name: "OpenMandriva" },
+    ubuntu: { suffix: "_" + VERSION + "-1_amd64-ubuntu-24.04.deb", sep: "_", install: (f) => "sudo apt install ./" + f, name: "Ubuntu" },
+    debian: { suffix: "_" + VERSION + "-1_amd64-debian-trixie.deb", sep: "_", install: (f) => "sudo apt install ./" + f, name: "Debian" },
+    fedora: { suffix: "-" + VERSION + "-1.fc45.x86_64.fedora.rpm", sep: "-", install: (f) => "sudo dnf install ./" + f, name: "Fedora" },
+    openmandriva: { suffix: "-" + VERSION + "-1-omv2590.znver1.openmandriva.rpm", sep: "-", install: (f) => "sudo dnf install ./" + f, name: "OpenMandriva" },
   };
 
   function linuxPackage(pkg, distro) {
@@ -61,15 +61,20 @@
 
   const code = (s) => "<pre><code>" + s.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</code></pre>";
 
+  function archFile(pkg) {
+    return pkg + "-" + VERSION + "-1-x86_64.pkg.tar.zst";
+  }
+
   function archSteps(pkg) {
     return [
-      "Arch Linux has no ready-made package in the release; build it with the recipe in the source code (this builds all three packages; install the one you want):" +
+      "Install it from the folder you downloaded it to (pacman also installs what it needs):" +
+      code("sudo pacman -U ./" + archFile(pkg)),
+      "Or build it yourself with the recipe in the source code (this builds all three packages; install the one you want):" +
       code("sudo pacman -S --needed git base-devel\n" +
            "git clone --branch v" + VERSION + " https://github.com/nelg/bub-n-bros.git\n" +
            "cd bub-n-bros/bub-n-bros/packing/arch\n" +
-           "cp PKGBUILD.txt PKGBUILD\n" +
            "makepkg -s\n" +
-           "sudo pacman -U " + pkg + "-" + VERSION + "-1-x86_64.pkg.tar.zst"),
+           "sudo pacman -U " + archFile(pkg)),
     ];
   }
 
@@ -115,6 +120,7 @@
             "Choose a level set and press <em>Start</em>; click on a dragon and press your four keys.",
           ];
         } else if (a.distro === "arch") {
+          r.files = [archFile("bubbros-portable")];
           r.steps = archSteps("bubbros-portable").concat([
             "Start <em>Bub-n-Bros play alone</em> from your applications menu (or run <code>bubbros-client</code>).",
           ]);
@@ -153,6 +159,7 @@
             "Players on this computer use <em>Join</em> in the launcher; players on other computers run the portable client (or any Bub's Brothers client), which finds the server on the network.",
           ];
         } else if (a.distro === "arch") {
+          r.files = [archFile("bubbros-server-portable")];
           r.steps = archSteps("bubbros-server-portable").concat([
             "Start <em>Bub-n-Bros server</em> from your applications menu: your browser opens the web launcher.",
           ]);
@@ -172,7 +179,7 @@
         ? "The classic game for your own Python: its web launcher starts a game that other computers join."
         : "The classic game for your own Python: the web launcher starts a game, then you join it.";
       if (a.os === "windows") {
-        r.files = ["bubbros-python-2.4.0.zip"];
+        r.files = ["bubbros-python-" + VERSION + ".zip"];
         r.steps = [
           "Install Python 3 from <a href=\"https://www.python.org/downloads/\">python.org</a> (tick <em>Add python.exe to PATH</em>), then in a command prompt:" + code("py -m pip install pygame"),
           "Unzip the file and double-click <code>BubBob.py</code> (or run <code>py BubBob.py</code> in its folder). Your browser opens the web launcher.",
@@ -180,10 +187,10 @@
                    "Click <em>Start a new game</em>, then join it; click on a dragon and press your four keys.",
         ];
       } else if (a.os === "macos-arm" || a.os === "macos-intel") {
-        r.files = ["bubbros-python-2.4.0.tar.gz"];
+        r.files = ["bubbros-python-" + VERSION + ".tar.gz"];
         r.steps = [
           "Install Python 3 from <a href=\"https://www.python.org/downloads/\">python.org</a>, then in a Terminal:" + code("python3 -m pip install pygame"),
-          "Unpack the file and start the web launcher:" + code("cd bubbros-python-2.4.0\npython3 BubBob.py"),
+          "Unpack the file and start the web launcher:" + code("cd bubbros-python-" + VERSION + "\npython3 BubBob.py"),
           server ? "Click <em>Start a new game</em> in your browser. Players on other computers join with any client." :
                    "Click <em>Start a new game</em>, then join it; click on a dragon and press your four keys.",
         ];
@@ -200,14 +207,15 @@
             r.notes.push("OpenMandriva has pygame (<code>python-pygame</code>) in its <em>unsupported</em> repository: enable it before installing.");
           }
         } else if (a.distro === "arch") {
+          r.files = [archFile("bubbros-python")];
           r.steps = archSteps("bubbros-python").concat([
             server ? "Start <em>Bub-n-Bros server</em> from your applications menu." : "Start <em>Bub-n-Bros play alone</em> from your applications menu.",
           ]);
         } else {
-          r.files = ["bubbros-python-2.4.0.tar.gz"];
+          r.files = ["bubbros-python-" + VERSION + ".tar.gz"];
           r.steps = [
             "Install Python 3 and pygame from your distribution (for example <code>python3-pygame</code>).",
-            "Unpack the file and start the web launcher:" + code("tar xzf bubbros-python-2.4.0.tar.gz\ncd bubbros-python-2.4.0\npython3 BubBob.py"),
+            "Unpack the file and start the web launcher:" + code("tar xzf bubbros-python-" + VERSION + ".tar.gz\ncd bubbros-python-" + VERSION + "\npython3 BubBob.py"),
             "Click <em>Start a new game</em> in your browser" + (server ? "; players on other computers join with any client." : ", then join it."),
           ];
         }
@@ -254,10 +262,11 @@
 
   function buildTable() {
     const body = $("files-body");
-    const kinds = ["portable", "server-portable", "python", "debug"];
-    const systems = ["windows", "macos-arm", "linux-generic", "ubuntu", "debian", "fedora", "openmandriva", "any"];
+    const kinds = ["portable", "server-portable", "python", "web", "debug"];
+    const systems = ["windows", "macos-arm", "linux-generic", "ubuntu", "debian", "fedora", "openmandriva",
+                     "arch", "browser", "any"];
     const titles = { "portable": "bubbros-portable", "server-portable": "bubbros-server-portable",
-                     "python": "bubbros-python", "debug": "Debugging files" };
+                     "python": "bubbros-python", "web": "bubbros-web", "debug": "Debugging files" };
     const names = Object.keys(RELEASE_FILES);
     for (const kind of kinds) {
       const group = names.filter((n) => describeFile(n).kind === kind).sort((x, y) =>
