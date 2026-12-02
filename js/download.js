@@ -87,11 +87,8 @@
     const noPython = a.python === "no";
     const r = { title: "", why: "", files: [], steps: [], notes: [] };
 
-    // Intel Macs: no portable build yet
-    if (a.os === "macos-intel" && noPython) {
-      r.notes.push("There is no portable version for Intel Macs yet, so this is the Python version: you need to install Python first (step 1).");
-    }
-    const usePortable = noPython && a.os !== "macos-intel";
+    const usePortable = noPython;
+    const mac = { "macos-arm": "aarch64-apple-darwin", "macos-intel": "x86_64-apple-darwin" }[a.os];
 
     if (usePortable && !server) {
       r.title = "bubbros-portable";
@@ -103,8 +100,8 @@
           "Open the folder and double-click <code>bubbros-client.exe</code>. If Windows says it protected your PC, choose <em>More info</em>, then <em>Run anyway</em>.",
           "Choose a level set and press <em>Start</em>. Click on a dragon at the bottom, then press the four keys you want for right, left, jump and fire.",
         ];
-      } else if (a.os === "macos-arm") {
-        r.files = ["bubbros-portable-aarch64-apple-darwin.tar.gz"];
+      } else if (mac) {
+        r.files = ["bubbros-portable-" + mac + ".tar.gz"];
         r.steps = [
           "Double-click the file to unpack it.",
           "In the new folder, right-click <code>bubbros-client</code> and choose <em>Open</em> (needed the first time, because the program is not signed).",
@@ -143,8 +140,8 @@
           "Unzip the server. In its folder, double-click <code>bubnbros-server.exe</code> to start a game with the standard levels; allow it through the firewall when Windows asks. (Advanced: <code>bubnbros-server.exe --web</code> in a command prompt opens the web launcher, to choose levels and options in your browser.)",
           "Every player, on this computer or another one on the network, runs the portable client (second file): <code>bubbros-client.exe</code> finds the server on the network by itself.",
         ];
-      } else if (a.os === "macos-arm") {
-        r.files = ["bubbros-server-portable-aarch64-apple-darwin.tar.gz", "bubbros-portable-aarch64-apple-darwin.tar.gz"];
+      } else if (mac) {
+        r.files = ["bubbros-server-portable-" + mac + ".tar.gz", "bubbros-portable-" + mac + ".tar.gz"];
         r.steps = [
           "Unpack the server and start it from a Terminal in its folder:" + code("./bubnbros-server           # the standard levels\n./bubnbros-server --web     # or: the web launcher, in your browser"),
           "Every player runs the portable client (second file): <code>bubbros-client</code> finds the server on the network by itself.",
@@ -263,7 +260,7 @@
   function buildTable() {
     const body = $("files-body");
     const kinds = ["portable", "server-portable", "python", "web", "debug"];
-    const systems = ["windows", "macos-arm", "linux-generic", "ubuntu", "debian", "fedora", "openmandriva",
+    const systems = ["windows", "macos-arm", "macos-intel", "linux-generic", "ubuntu", "debian", "fedora", "openmandriva",
                      "arch", "browser", "any"];
     const titles = { "portable": "bubbros-portable", "server-portable": "bubbros-server-portable",
                      "python": "bubbros-python", "web": "bubbros-web", "debug": "Debugging files" };

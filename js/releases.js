@@ -6,32 +6,34 @@ const RELEASE_PAGE = "https://github.com/nelg/bub-n-bros/releases/tag/v" + VERSI
 const DOWNLOAD_BASE = "https://github.com/nelg/bub-n-bros/releases/download/v" + VERSION + "/";
 
 const RELEASE_FILES = {
-  "bubbros-portable-2.5.0-1-omv2590.znver1.openmandriva.rpm": 24498187,
-  "bubbros-portable-2.5.0-1-x86_64.pkg.tar.zst": 24467696,
-  "bubbros-portable-2.5.0-1.fc45.x86_64.fedora.rpm": 24549126,
-  "bubbros-portable-aarch64-apple-darwin.tar.gz": 23477799,
-  "bubbros-portable-x86_64-pc-windows-msvc.zip": 23537117,
-  "bubbros-portable-x86_64-unknown-linux-gnu.tar.gz": 37879956,
-  "bubbros-portable_2.5.0-1_amd64-debian-trixie.deb": 22109832,
-  "bubbros-portable_2.5.0-1_amd64-ubuntu-24.04.deb": 21248182,
-  "bubbros-server-portable-2.5.0-1-omv2590.znver1.openmandriva.rpm": 24494727,
-  "bubbros-server-portable-2.5.0-1-x86_64.pkg.tar.zst": 24455716,
-  "bubbros-server-portable-2.5.0-1.fc45.x86_64.fedora.rpm": 24547401,
-  "bubbros-server-portable-aarch64-apple-darwin.tar.gz": 22699477,
-  "bubbros-server-portable-x86_64-pc-windows-msvc.zip": 22949319,
-  "bubbros-server-portable-x86_64-unknown-linux-gnu.tar.gz": 37209307,
-  "bubbros-server-portable_2.5.0-1_amd64-debian-trixie.deb": 22103312,
-  "bubbros-server-portable_2.5.0-1_amd64-ubuntu-24.04.deb": 21243492,
-  "bubbros-python-2.5.0-1-omv2590.znver1.openmandriva.rpm": 10836265,
-  "bubbros-python-2.5.0-1-x86_64.pkg.tar.zst": 13681806,
+  "bubbros-portable-2.5.0-1-omv2590.znver1.openmandriva.rpm": 24497068,
+  "bubbros-portable-2.5.0-1-x86_64.pkg.tar.zst": 24476851,
+  "bubbros-portable-2.5.0-1.fc45.x86_64.fedora.rpm": 24550206,
+  "bubbros-portable-aarch64-apple-darwin.tar.gz": 23478330,
+  "bubbros-portable-x86_64-apple-darwin.tar.gz": 23706292,
+  "bubbros-portable-x86_64-pc-windows-msvc.zip": 23536344,
+  "bubbros-portable-x86_64-unknown-linux-gnu.tar.gz": 37880895,
+  "bubbros-portable_2.5.0-1_amd64-debian-trixie.deb": 22107256,
+  "bubbros-portable_2.5.0-1_amd64-ubuntu-24.04.deb": 21248106,
+  "bubbros-server-portable-2.5.0-1-omv2590.znver1.openmandriva.rpm": 24495986,
+  "bubbros-server-portable-2.5.0-1-x86_64.pkg.tar.zst": 24476948,
+  "bubbros-server-portable-2.5.0-1.fc45.x86_64.fedora.rpm": 24545468,
+  "bubbros-server-portable-aarch64-apple-darwin.tar.gz": 22700164,
+  "bubbros-server-portable-x86_64-apple-darwin.tar.gz": 23067180,
+  "bubbros-server-portable-x86_64-pc-windows-msvc.zip": 22948772,
+  "bubbros-server-portable-x86_64-unknown-linux-gnu.tar.gz": 37210119,
+  "bubbros-server-portable_2.5.0-1_amd64-debian-trixie.deb": 22100512,
+  "bubbros-server-portable_2.5.0-1_amd64-ubuntu-24.04.deb": 21244450,
+  "bubbros-python-2.5.0-1-omv2590.znver1.openmandriva.rpm": 10835784,
+  "bubbros-python-2.5.0-1-x86_64.pkg.tar.zst": 13683181,
   "bubbros-python-2.5.0-1.fc45.x86_64.fedora.rpm": 10868950,
-  "bubbros-python-2.5.0.tar.gz": 12806023,
+  "bubbros-python-2.5.0.tar.gz": 12804966,
   "bubbros-python-2.5.0.zip": 12866875,
   "bubbros-python_2.5.0-1_amd64-debian-trixie.deb": 9925632,
   "bubbros-python_2.5.0-1_amd64-ubuntu-24.04.deb": 10514774,
   "bubbros-web-2.5.0.zip": 11867206,
   "bubbros-python-dbgsym_2.5.0-1_amd64-debian-trixie.deb": 38572,
-  "bubbros-python-debuginfo-2.5.0-1-omv2590.znver1.openmandriva.rpm": 38633,
+  "bubbros-python-debuginfo-2.5.0-1-omv2590.znver1.openmandriva.rpm": 38657,
   "bubbros-python-debuginfo-2.5.0-1.fc45.x86_64.fedora.rpm": 3698365,
   "bubbros-python-debugsource-2.5.0-1-omv2590.znver1.openmandriva.rpm": 16293,
   "bubbros-python-debugsource-2.5.0-1.fc45.x86_64.fedora.rpm": 50235,
@@ -49,6 +51,7 @@ const KINDS = {
 const SYSTEMS = {
   "windows": "Windows (64-bit)",
   "macos-arm": "macOS, Apple Silicon (M1 and newer)",
+  "macos-intel": "macOS, Intel",
   "linux-generic": "Linux, any distribution (x86-64)",
   "ubuntu": "Ubuntu 24.04 and newer",
   "debian": "Debian 13 (trixie)",
@@ -67,7 +70,8 @@ function describeFile(name) {
   else if (name.startsWith("bubbros-portable")) kind = "portable";
   let system = "any", format = "";
   if (name.includes("windows")) { system = "windows"; format = "Zip archive"; }
-  else if (name.includes("apple-darwin")) { system = "macos-arm"; format = "tar.gz archive"; }
+  else if (name.includes("aarch64-apple-darwin")) { system = "macos-arm"; format = "tar.gz archive"; }
+  else if (name.includes("x86_64-apple-darwin")) { system = "macos-intel"; format = "tar.gz archive"; }
   else if (name.includes("linux-gnu")) { system = "linux-generic"; format = "tar.gz archive"; }
   else if (name.includes("ubuntu")) { system = "ubuntu"; format = "Debian package (.deb)"; }
   else if (name.includes("debian")) { system = "debian"; format = "Debian package (.deb)"; }
