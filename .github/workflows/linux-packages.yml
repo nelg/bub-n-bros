@@ -1,7 +1,8 @@
 name: linux-packages
 
 # Builds the Linux distribution packages from bub-n-bros/debian (Debian,
-# Ubuntu) and bub-n-bros/packing/rpm/bubbros.spec (Fedora, OpenMandriva):
+# Ubuntu), bub-n-bros/packing/rpm/bubbros.spec (Fedora, OpenMandriva) and
+# bub-n-bros/packing/arch/PKGBUILD (Arch Linux):
 # bubbros-python, bubbros-server-portable and bubbros-portable, which
 # conflict with each other.  Each one is installed (in turn) and checked.
 # The packages are attached to the workflow run as artifacts, and to the
@@ -143,3 +144,57 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.rpm
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install the build tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git sudo python
+          useradd -m builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build
+        run: |
+          build=/home/builder/build
+          mkdir -p $build
+          cp bub-n-bros/packing/arch/PKGBUILD bub-n-bros/packing/arch/bubbros.install $build/
+          # build this commit, instead of the release tag in PKGBUILD's source
+          sed -i "s|^source=.*|source=(\"bub-n-bros::git+file://$GITHUB_WORKSPACE#commit=$GITHUB_SHA\")|" $build/PKGBUILD
+          chown -R builder: $build
+          chmod -R a+rX "$GITHUB_WORKSPACE"
+          sudo -u builder git config --global --add safe.directory '*'
+          cd $build && sudo -u builder makepkg -s --noconfirm
+      - name: Install and check each package
+        run: |
+          smoke=bub-n-bros/packing/pyinstaller/smoke_test.py
+          pkgs=/home/builder/build
+          pacman -U --noconfirm $pkgs/bubbros-python-2*.pkg.tar.zst
+          bubbros-client --help > /tmp/help.txt && grep -q 'Rust client' /tmp/help.txt
+          python3 -c "import sys; sys.path.insert(0, '/usr/share/bubbros'); import common.msgstruct, display.pclient"
+          python3 $smoke --level=/usr/share/bubbros/bubbob/levels/Arena.bin bubnbros-server
+          pacman -Rns --noconfirm bubbros-python
+          pacman -U --noconfirm $pkgs/bubbros-server-portable-2*.pkg.tar.zst
+          python3 $smoke bubnbros-server
+          bubbros-client --help > /tmp/help.txt && grep -q 'Rust client' /tmp/help.txt
+          pacman -Rns --noconfirm bubbros-server-portable
+          pacman -U --noconfirm $pkgs/bubbros-portable-2*.pkg.tar.zst
+          bubbros-client --help > /tmp/help.txt && grep -q 'Rust client' /tmp/help.txt
+          mkdir -p dist
+          for f in $pkgs/bubbros-python-2*.pkg.tar.zst $pkgs/bubbros-server-portable-2*.pkg.tar.zst \
+                   $pkgs/bubbros-portable-2*.pkg.tar.zst; do
+            cp "$f" dist/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bubbros-arch
+          path: dist/*.pkg.tar.zst
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.pkg.tar.zst
