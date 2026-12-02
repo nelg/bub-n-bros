@@ -50,7 +50,12 @@ jobs:
             target: aarch64-apple-darwin
             binary: bubbros-client
             server: bubnbros-server
-          # (no Intel Mac build: GitHub has no macos-13 runners any more)
+          # Intel Macs: macos-13 was retired in December 2025; macos-15-intel
+          # is GitHub's last Intel runner (supported until August 2027)
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            binary: bubbros-client
+            server: bubnbros-server
     runs-on: ${{ matrix.os }}
     defaults:
       run:
