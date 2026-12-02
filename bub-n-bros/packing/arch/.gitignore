@@ -1,0 +1,5 @@
+# makepkg output
+/src/
+/pkg/
+/bub-n-bros/
+*.pkg.tar.zst

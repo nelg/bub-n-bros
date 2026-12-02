@@ -60,11 +60,11 @@ loads `libGL`, `libX11`, `libXi` and `libasound` when it starts, so a
 binary built on one Linux distribution runs on others of the same age or
 newer.
 
-**Arch Linux package:** `packing/arch/PKGBUILD.txt` builds the whole game,
+**Arch Linux package:** `packing/arch/PKGBUILD` builds the whole game,
 including this client, which it installs as `/usr/bin/bubbros-client`
-(with a desktop menu entry) next to the Python client
-`/usr/bin/bubbros-client`.  Copy it to a directory as `PKGBUILD`,
-together with the other files in `packing/arch/`, and run `makepkg -si`.
+(with a desktop menu entry), next to the Python client
+`/usr/bin/bubbros-client-python`.  Run `makepkg -s` in `packing/arch/`
+and install one of the three packages it makes with `pacman -U`.
 
 ## Windows
 

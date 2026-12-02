@@ -10,7 +10,7 @@
 #                    Python inside), and the Rust client
 #   portable         the Rust client with that server built in: one file
 # Results go to packing/linux/out/.  Used by debian/rules,
-# packing/rpm/bubbros.spec and packing/arch/PKGBUILD.txt.
+# packing/rpm/bubbros.spec and packing/arch/PKGBUILD.
 #
 # PyInstaller: set PYINSTALLER_PYTHON to a Python that has it; otherwise
 # it is installed with pip into packing/linux/out/venv (needs network).

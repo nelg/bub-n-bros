@@ -148,7 +148,7 @@ bubbros-server-portable and bubbros-portable conflict with each other;
 they all add the menu entry "Bub-n-Bros play alone", and the first two
 also "Bub-n-Bros server" (the web launcher).  Packaging files:
 
-  Arch Linux:        packing/arch/PKGBUILD.txt (copy to PKGBUILD, makepkg;
+  Arch Linux:        packing/arch/PKGBUILD (makepkg there;
                      builds the three packages)
   Debian, Ubuntu:    debian/   (from bub-n-bros/: dpkg-buildpackage -us -uc -b)
   Fedora, Mageia,
