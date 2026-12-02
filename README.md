@@ -10,6 +10,8 @@ JavaScript, no build step.
   download helper's file names are built in `js/download.js`, `PKG` and
   `recommend()`).
 - `images/`: screenshots.
+- `play/`: the game in the browser, copied from `rust-client/dist/web/`
+  (built by `rust-client/web/build.sh` on the `web-client` branch).
 
 To publish: in the repository settings on GitHub, *Pages*, choose
 "Deploy from a branch", branch `gh-pages`, folder `/ (root)`.
