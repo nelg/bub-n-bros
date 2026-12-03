@@ -93,8 +93,9 @@ Known limitations of the Python 3 version:
     Python 3 (the game already ran without it when it was not compiled);
   * the 'linux' sound driver needs the old linuxaudiodev and audioop
     modules, which are gone from Python 3; use the pygame sound driver;
-  * the native Windows driver (display/windows/wingame.c) has not been
-    ported; use pygame on Windows.
+  * the native Windows driver (display/windows/wingame.c) must be
+    compiled: in display/, "python setup.py build_ext -i" with Visual
+    C++ 14 (Visual Studio 2015 or later, or its free Build Tools).
 
 
 Installation on *NIX
