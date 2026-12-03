@@ -66,6 +66,11 @@ pub const MSG_INLINE_FRAME: u8 = b'\\';
 pub const MSG_PATCH_FILE: u8 = b'z';
 pub const MSG_ZPATCH_FILE: u8 = b'P';
 pub const MSG_MD5_FILE: u8 = b'M';
+/// (port, token): send DMSG_TOKEN with the token to that UDP port of the
+/// server (protocol 4: the server then sends the frames where it came from)
+pub const MSG_UDP_TOKEN: u8 = b'u';
+/// control datagrams over UDP start with b'.' (protocol 4)
+pub const DMSG_TOKEN: u8 = b't';
 
 // client -> server
 pub const CMSG_PROTO_VERSION: u8 = b'v';
