@@ -19,7 +19,10 @@ class Pong(unittest.TestCase):
         sent = []
         class Sock:
             def recvfrom(self, size):
-                return PING_MESSAGE.encode('ascii'), ('x', 1)
+                ping = PING_MESSAGE
+                if isinstance(ping, str):   # bytes in some versions
+                    ping = ping.encode('ascii')
+                return ping, ('x', 1)
             def sendto(self, data, addr):
                 sent.append(data)
         with mock.patch('sys.stderr'):

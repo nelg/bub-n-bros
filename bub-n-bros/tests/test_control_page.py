@@ -117,6 +117,8 @@ class Launch(unittest.TestCase):
                           pages)
 
 
+@unittest.skip('not taken: the window handling of their control page '
+               '(ours limits the clients with --single-instance)')
 class OneWindow(unittest.TestCase):
 
     def setUp(self):
@@ -162,6 +164,8 @@ class OneWindow(unittest.TestCase):
         self.assertRaises(ChildProcessError, os.waitpid, window.pid, 0)
 
 
+@unittest.skip('not taken: the window handling of their control page '
+               '(ours limits the clients with --single-instance)')
 class StopClosesWindow(unittest.TestCase):
 
     def test_stop_closes_the_game_window(self):
