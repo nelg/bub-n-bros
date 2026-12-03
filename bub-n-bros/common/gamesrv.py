@@ -605,7 +605,8 @@ class Client:
         else:
           print("unknown message from", self.addr, ":", values)
       self.buf = data
-    except struct.error:
+    except Exception:
+      # any message that we cannot take: only this client goes
       import traceback
       traceback.print_exc()
       self.socket.send(b'\n\n<h1>Protocol Error</h1>\n')
@@ -1070,6 +1071,9 @@ def openhttpsocket(ServerClass=None, HandlerClass=None,
           from .httpserver import MiniHandler as HandlerClass
       except ImportError:
           from httpserver import MiniHandler as HandlerClass
+    # The server listens on all interfaces: the web client of the game
+    # (the Java applet) is for everybody.  The control page is not: see
+    # httpserver.register().
     server_address = ('', port or 8000)
     try:
       httpd = ServerClass(server_address, HandlerClass)
