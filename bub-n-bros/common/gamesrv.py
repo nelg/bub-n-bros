@@ -184,6 +184,8 @@ class Sample(DataChunk):
               DataChunk.getmd5def(self, fileid, datatail, offset=28))
 
   def play(self, lvolume=1.0, rvolume=None, pad=0.5, singleclient=None):
+    if sounds_muted:
+      return    # e.g. while the game recomputes the past (timeline.py)
     if rvolume is None:
       rvolume = lvolume
     lvolume *= 2.0*(1.0-pad)
@@ -260,6 +262,10 @@ class Music(DataChunk):
 
 
 def clearsprites():
+  # the sprites are gone from the screen: mark them so, so that a later
+  # kill() of one of them does nothing
+  for s in list(sprites_by_n.values()):
+    s.alive = 0
   sprites_by_n.clear()
   sprites[:] = [b'']
 
@@ -901,6 +907,7 @@ sprites = [b'']
 sprites_by_n = {}
 recording = None
 game = None
+sounds_muted = 0
 serversockets = {}
 udp_tokens = {}         # {token: Client}
 
