@@ -599,7 +599,7 @@ class Playfield:
                 f = open(path, 'rb')
                 data = f.read()
                 f.close()
-                self.overlay_pixmap = loadpixmap(self.dpy, data)
+                self.overlay_pixmap, _ = loadpixmap(self.dpy, data)
             except (IOError, OSError):
                 self.overlay_pixmap = False
         if not self.overlay_pixmap:
