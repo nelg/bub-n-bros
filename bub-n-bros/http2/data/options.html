@@ -218,9 +218,14 @@ begingroupitem(1)
 <td>
   <table border=0><tr>
     <td>
+   <p>Internet server list (meta-server), <code>host</code>, <code>host:port</code> or
+      <code>host:port:httpport</code>: <input type=text name="metaserver" value="%(htmlquote(DEFAULT_METASERVER if options.metaserver is None else options.metaserver))s"><br>
+      <font size=-1>The default is %(DEFAULT_METASERVER)s.  Leave it empty for none. The environment variable
+      BUBBROS_METASERVER, if set, takes precedence.</font></p>
+
    <p>Network ports are automatically assigned, but you can optionally choose fixed
-      ones and let them in through your firewall. <font size=-1>Clients using the
-      "Internet games" meta-server can usually connect even through firewalls.
+      ones and let them in through your firewall. <font size=-1>Clients using an
+      Internet server list can usually connect even through firewalls.
       Moreover servers can re-route UDP traffic to clients behind firewalls over TCP.
 %(
 if java:
