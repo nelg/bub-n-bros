@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- X11 display (`xshm`): no crash when the X display cannot be opened
+  (a message instead); falls back to plain drawing when shared memory
+  cannot be attached (over `ssh -X`, or in a container); a 64-bit buffer
+  overflow when drawing on 32-bit-per-pixel screens; image sizes checked.
+  From alexmyczko/bubbros.
+
 ## 2.5.0 (2026-12-02)
 
 ### Added
