@@ -86,6 +86,18 @@ servers on the local network.
     F7 / F8 change the volume, F9 mutes, Esc quits.  See
     rust-client/README.md for all the options.
 
+The Java client
+---------------
+
+java/pclient.java, once the web applet, now runs on its own (no browser
+runs applets any more).  It needs only Java 11 or newer:
+
+    cd java && make            # or: javac --release 11 pclient.java
+    java pclient HOST:PORT [HTTPPORT] [NAME]
+
+HTTPPORT, the server's web port, gives the sounds; NAME is the first
+player's name.  Both may be left out.
+
 Known limitations of the Python 3 version:
 
   * the clock bonus is disabled: it relied on the 'statesaver'
@@ -96,6 +108,12 @@ Known limitations of the Python 3 version:
     the pygame sound driver needs nothing more;
   * the native Windows driver (display/windows/wingame.c) has not been
     ported; use pygame on Windows.
+
+  * the 'linux' sound driver needs the old linuxaudiodev and audioop
+    modules, which are gone from Python 3; use the pygame sound driver;
+  * the native Windows driver (display/windows/wingame.c) must be
+    compiled: in display/, "python setup.py build_ext -i" with Visual
+    C++ 14 (Visual Studio 2015 or later, or its free Build Tools).
 
 
 Installation on *NIX

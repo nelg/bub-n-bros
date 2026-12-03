@@ -1,0 +1,33 @@
+name: windows-driver
+
+# Builds the native Windows display and sound driver of the Python client
+# (bub-n-bros/display/windows/wingame.c) and checks that it imports, with
+# the Python client's other modules.
+
+on:
+  push:
+    paths:
+      - 'bub-n-bros/display/**'
+      - '.github/workflows/windows-driver.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: bub-n-bros/display
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Build wingame
+        run: |
+          python -m pip install setuptools
+          python setup.py build_ext -i
+      - name: Check that it loads
+        run: |
+          python -c "import wingame; print('wingame', wingame.__file__)"
+          python -c "import sys; sys.path.insert(0, '..'); import modes; print([m.name for m in modes.graphicmodeslist()])"
+          python -c "import dpy_windows, snd_windows; print('drivers import')"

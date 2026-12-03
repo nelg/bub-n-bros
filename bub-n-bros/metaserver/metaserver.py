@@ -1,29 +1,49 @@
 from socket import *
-import os, sys, time, random
+import os, sys, time, random, re
 from select import select
 from io import StringIO, BytesIO
 from weakref import WeakValueDictionary
-try:
-    from .metastruct import *
-except ImportError:
-    from metastruct import *
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from metastruct import *
 from common import httpserver, stdlog
 
 if __name__ == '__main__':
-    os.chdir(os.path.dirname(sys.argv[0]) or os.curdir)
+    os.chdir(HERE)
 
 META_SERVER_HTTP_PORT = 8050
 META_SERVER_PORT = 8055
 META_SERVER_UDP_PORT = 8055
-IMAGE_DIR = "../bubbob/doc/images"
+# the icon shown next to each game: the bonus images made by
+# ../bubbob/doc/bonus-doc.py if they exist, else the dragon of this page
+IMAGE_DIR = os.path.join(HERE, os.pardir, 'bubbob', 'doc', 'images')
 ICONS = [open(os.path.join(IMAGE_DIR, s), 'rb').read()
-         for s in os.listdir(IMAGE_DIR) if s.endswith('.png')]
-assert ICONS, "you need to run ../bubbob/doc/bonus-doc.py"
+         for s in sorted(os.listdir(IMAGE_DIR)) if s.endswith('.png')] \
+        if os.path.isdir(IMAGE_DIR) else []
+if not ICONS:
+    ICONS = [open(os.path.join(HERE, 'mbub.png'), 'rb').read()]
 MAX_SERVERS = 50
 MAX_CONNEXIONS = 60
+MAX_BUFFER = 65536          # bytes of incomplete message kept per connection
+SEND_TIMEOUT = 5.0          # a peer that does not read is dropped
+IDLE_TIMEOUT = 120.0        # connections without a listed game
+SWEEP_INTERVAL = 10.0       # how often mainloop() looks for idle ones
+MAX_TRACEBACKS = 100        # crash report files kept
+MAX_TRACEBACK_SIZE = 16384  # a real traceback is a few KB
+MAX_HTTP_THREADS = 256      # max http connections
+# where crash reports go: systemd's StateDirectory=, else next to this file
+TB_DIR = os.environ.get('STATE_DIRECTORY', '').split(':')[0] or HERE
 
 
 serversockets = {}
+connexions = {}     # socket -> Connexion, for the idle check of mainloop()
+
+def tracebackfiles():
+    try:
+        return [s for s in os.listdir(TB_DIR) if s.startswith('tb-')]
+    except OSError:
+        return []
 
 class MetaServer:
 
@@ -37,8 +57,11 @@ class MetaServer:
         serversockets[s] = self.clientconnect, sys.exit
         self.udpsock = socket(AF_INET, SOCK_DGRAM)
         self.udpsock.bind(('', udpport))
+        self.udpport = self.udpsock.getsockname()[1]
         serversockets[self.udpsock] = self.udp_message, None
         self.udpdata = []
+        self.punches = {}       # {nonce: (client, client addr, secret,
+                                #          server, time)}
 
     def detach(self):
         pid = os.fork()
@@ -105,6 +128,25 @@ class MetaServer:
         self.udpdata.append((data, addr))
         if len(self.udpdata) > 50:
             del self.udpdata[0]
+        if data in self.punches:
+            self.introduce(self.punches.pop(data), addr)
+
+    def introduce(self, punch, serveraddr):
+        # the server's game port, as seen from here: give each side the
+        # other's address, and both send to the other
+        client, clientaddr, secret, server, t = punch
+        host, port = clientaddr
+        server.sendmsg(message(RMSG_PUNCH, client.key.encode('utf-8'),
+                               host.encode('ascii'), port, secret))
+        host, port = serveraddr
+        client.sendmsg(message(RMSG_PUNCH, server.serverkey.encode('utf-8'),
+                               host.encode('ascii'), port))
+
+    def forget_old_punches(self):
+        limit = time.time() - 10.0
+        for nonce, punch in list(self.punches.items()):
+            if punch[-1] < limit:
+                del self.punches[nonce]
 
 
 class Connexion(MessageSocket):
@@ -119,18 +161,34 @@ class Connexion(MessageSocket):
         self.addr = addr
         self.key = '%s:%d' % addr
         self.serverkey = None
+        self.lastseen = time.time()
         print('[', self.key)
         self.backlinks = WeakValueDictionary()
         if len(serversockets) >= MAX_CONNEXIONS:
             self.disconnect()
             raise OverflowError
+        # sendall() must not block the whole server on a peer that does
+        # not read
+        s.settimeout(SEND_TIMEOUT)
         serversockets[s] = self.receive, self.disconnect
+        connexions[s] = self
+
+    def receive(self):
+        self.lastseen = time.time()
+        MessageSocket.receive(self)
+        if len(self.buffer) > MAX_BUFFER:
+            raise OverflowError('message too long')
 
     def disconnect(self):
         metaserver.unpublish(self)
         try:
             del serversockets[self.s]
         except KeyError:
+            pass
+        connexions.pop(self.s, None)
+        try:
+            self.s.close()
+        except error:
             pass
         print(']', self.key)
 
@@ -139,6 +197,9 @@ class Connexion(MessageSocket):
         if len(info) > 15000:
             raise OverflowError
         info = decodedict(info)
+        # replace the previous description, do not add to it
+        self.serverinfo = dict((k, self.serverinfo[k])
+                               for k in ('time', 'icon', 'iconformat'))
         self.serverinfo.update(info)
 
     def msg_startserver(self, port, *rest):
@@ -155,11 +216,12 @@ class Connexion(MessageSocket):
         self.s.sendall(message(RMSG_LIST, metaserver.makelist()))
 
     def msg_route(self, targetkey, *rest):
+        key = targetkey.decode('utf-8', 'replace')
         try:
-            target = metaserver.getserver(targetkey)
+            target = metaserver.getserver(key)
         except KeyError:
             try:
-                target = self.backlinks[targetkey]
+                target = self.backlinks[key]
             except KeyError:
                 self.s.sendall(message(RMSG_NO_HOST, targetkey))
                 return
@@ -167,23 +229,57 @@ class Connexion(MessageSocket):
 
     def route(self, origin, msgcode, *rest):
         self.backlinks[origin.key] = origin
-        self.s.sendall(message(msgcode, origin.key, *rest))
+        try:
+            self.s.sendall(message(msgcode, origin.key.encode('utf-8'), *rest))
+        except error:
+            # this peer does not read: drop it, not the one that wrote
+            drop(self.s, self.disconnect)
 
     def msg_traceback(self, tb, *rest):
-        f = stdlog.LogFile('tb-%s.log' % (self.addr[0],))
+        name = os.path.join(TB_DIR, 'tb-%s.log' % (self.addr[0],))
+        if not os.path.exists(name) and len(tracebackfiles()) >= MAX_TRACEBACKS:
+            return
+        f = stdlog.LogFile(name)
         if f:
-            print(tb, file=f)
+            print(tb[:MAX_TRACEBACK_SIZE].decode('utf-8', 'replace'), file=f)
             f.close()
+
+    def sendmsg(self, data):
+        try:
+            self.s.sendall(data)
+        except error:
+            drop(self.s, self.disconnect)
+
+    def msg_punch(self, serverkey, pattern, secret, *rest):
+        # a client asks to be introduced to a server, for a UDP connection
+        # through their NATs: we know the client's UDP address from its
+        # 'pattern'; the server sends us a 'nonce' from its game port
+        key = serverkey.decode('utf-8', 'replace')
+        try:
+            server = metaserver.getserver(key)
+        except KeyError:
+            self.sendmsg(message(RMSG_PUNCH, serverkey))
+            return
+        for data, addr in reversed(metaserver.udpdata):
+            if data == pattern:
+                break
+        else:
+            self.sendmsg(message(RMSG_PUNCH, serverkey))
+            return
+        metaserver.forget_old_punches()
+        nonce = b'!' + os.urandom(12)
+        metaserver.punches[nonce] = (self, addr, secret, server, time.time())
+        server.sendmsg(message(RMSG_PUNCH_PROBE, nonce, metaserver.udpport))
 
     def msg_udp_addr(self, pattern, *rest):
         for data, addr in metaserver.udpdata:
-            if tostr(data) == pattern:
+            if data == pattern:
                 try:
                     host, port = addr
                     port = int(port)
                 except ValueError:
                     continue
-                self.s.sendall(message(RMSG_UDP_ADDR, host, port))
+                self.s.sendall(message(RMSG_UDP_ADDR, host.encode('ascii'), port))
                 return
         else:
             self.s.sendall(message(RMSG_UDP_ADDR))
@@ -196,6 +292,7 @@ class Connexion(MessageSocket):
         MMSG_ROUTE: msg_route,
         MMSG_TRACEBACK: msg_traceback,
         MMSG_UDP_ADDR:  msg_udp_addr,
+        MMSG_PUNCH:     msg_punch,
         }
 
 
@@ -216,27 +313,37 @@ def txtfilter(s, maxlen=200):
                               "^_`abcdefghijklmnopqrstuvwxyz{|}"]
     return ''.join(l)
 
-f = open('index.html', 'r')
+f = open(os.path.join(HERE, 'index.html'), 'r')
 HEADER, ROW, FOOTER = f.read().split('\\')
 f.close()
+
+def safe_join(join):
+    """The 'join' address of the player's own game page, host:port/seed,
+    or None if it has anything else in it."""
+    if re.match(r'[A-Za-z0-9.:\[\]-]+/[A-Za-z0-9]+$', join or ''):
+        return join
+    return None
+
+def httpport_of(info):
+    try:
+        return int(info.get('httpport'))
+    except (TypeError, ValueError):
+        return None
 
 def makehosthtml(srv, bottommsg, join):
     info = srv.serverinfo
     hostname, port = srv.serverkey.split(':')
-    try:
-        fullhostname = gethostbyaddr(hostname)[0]
-    except:
-        fullhostname = hostname
+    # the IP address, as given by the connection: a reverse DNS lookup
+    # here would block the whole server for each row
+    fullhostname = hostname
     url = None
     if join:
         url = "http://%s/join.html?host=%s&port=%s&httpport=%s&m=%s" % (
-            join, hostname, port, info.get('httpport') or 'off', time.time())
+            join, hostname, port, httpport_of(info) or 'off',
+            time.time())
     else:
-        try:
-            httpport = int(info.get('httpport'))
-        except:
-            pass
-        else:
+        httpport = httpport_of(info)
+        if httpport is not None:
             url = "http://%s:%s/" % (hostname, httpport)
             javamsg = """
 <p>Click on a server above to join the game.  This only works if:
@@ -256,9 +363,8 @@ of the client, which can cope with all of the above problems.</p>
     return result
 
 def indexloader(headers, join=[], head=[], **options):
-    if join:
-        join = join[0]
-    data = [HEADER % (head and head[0] or '')]
+    join = safe_join(join and join[0])
+    data = [HEADER % htmlquote(head and head[0] or '')]
     bottommsg = []
     if metaserver.ServersList:
         counter = 0
@@ -267,8 +373,8 @@ def indexloader(headers, join=[], head=[], **options):
             icon = '<img src="ico?key=%s">' % srv.serverkey
             bgcolor = ('#C0D0D0', '#E0D0A8')[counter&1]
             hosthtml = makehosthtml(srv, bottommsg, join)
-            desc = htmlquote(info.get('desc')) or ''
-            extradesc = htmlquote(info.get('extradesc')) or ''
+            desc = htmlquote(totext(info.get('desc', ''))) or ''
+            extradesc = htmlquote(totext(info.get('extradesc', ''))) or ''
             if isinstance(info.get('time'), int):
                 stime = time.strftime('%a %b %d<br>%H:%M GMT',
                                       time.gmtime(info['time']))
@@ -287,7 +393,7 @@ def indexloader(headers, join=[], head=[], **options):
     else:
         extrafooter = ''
     bottommsg = '\n'.join(bottommsg)
-    tbfiles = [s for s in os.listdir('.') if s.startswith('tb-')]
+    tbfiles = tracebackfiles()
     if tbfiles:
         tbfiles = len(tbfiles)
     else:
@@ -297,50 +403,64 @@ def indexloader(headers, join=[], head=[], **options):
 
 def icoloader(key, **options):
     srv = metaserver.getserver(key[0])
-    iconformat = txtfilter(srv.serverinfo['iconformat'], 32)
-    icon = srv.serverinfo['icon']
-    if isinstance(icon, str):
-        icon = icon.encode('utf-8', 'surrogateescape')
-    return BytesIO(icon), 'image/' + iconformat
+    iconformat = txtfilter(totext(srv.serverinfo['iconformat']), 32)
+    return BytesIO(srv.serverinfo['icon']), 'image/' + iconformat
 
-httpserver.register('', indexloader)
-httpserver.register('index.html', indexloader)
-httpserver.register('bub-n-bros.html', indexloader)
-httpserver.register('ico', icoloader)
-httpserver.register('mbub.png', httpserver.fileloader('mbub.png', 'image/png'))
-httpserver.register('home.png', httpserver.fileloader('home.png', 'image/png'))
+# the pages of the meta-server are for everybody
+httpserver.register('', indexloader, public=True)
+httpserver.register('index.html', indexloader, public=True)
+httpserver.register('bub-n-bros.html', indexloader, public=True)
+httpserver.register('ico', icoloader, public=True)
+httpserver.register('mbub.png', httpserver.fileloader(os.path.join(HERE, 'mbub.png'), 'image/png'), public=True)
+httpserver.register('home.png', httpserver.fileloader(os.path.join(HERE, 'home.png'), 'image/png'), public=True)
 
 def openhttpsocket(port = META_SERVER_HTTP_PORT):
-    from http.server import HTTPServer
-    class ServerClass(HTTPServer):
-        def get_request(self):
-            sock, addr = self.socket.accept()
-            sock.settimeout(5.0)
-            return sock, addr
     HandlerClass = httpserver.MiniHandler
     server_address = ('', port)
-    httpd = ServerClass(server_address, HandlerClass)
-    s = httpd.socket
-    serversockets[s] = httpd.handle_request, None
+    httpd = httpserver.ThreadedServer(server_address, HandlerClass)
+    httpd.MAX_THREADS = MAX_HTTP_THREADS
+    caller = httpserver.serve_in_threads(httpd)
+    serversockets[caller.wakesock] = caller.run_pending, None
 
 
 # ____________________________________________________________
 
+def drop(s, close):
+    """Close a connection that failed: a malformed message, a peer that
+    does not read, too much data.  Leaving it open kept one of the
+    MAX_CONNEXIONS slots, and its buffer, forever."""
+    if close is not None:
+        try:
+            close()
+        except Exception:
+            pass
+    serversockets.pop(s, None)
+    connexions.pop(s, None)
+    try:
+        s.close()
+    except error:
+        pass
+
 def mainloop():
     while 1:
         iwtd = list(serversockets.keys())
-        iwtd, owtd, ewtd = select(iwtd, [], iwtd)
+        iwtd, owtd, ewtd = select(iwtd, [], iwtd, SWEEP_INTERVAL)
         #print iwtd, owtd, ewtd, serversockets
         for s in iwtd:
             if s in serversockets:
                 input, close = serversockets[s]
                 try:
                     input()
-                except:
-                    import traceback
-                    print("-"*60)
-                    traceback.print_exc()
-                    print("-"*60)
+                except Exception as e:
+                    print('dropping a connection: %s: %s' % (
+                        e.__class__.__name__, e), file=sys.stderr)
+                    if s in connexions:      # not the listening sockets
+                        drop(s, close)
+        # connections that never listed a game and say nothing
+        now = time.time()
+        for s, c in list(connexions.items()):
+            if c.serverkey is None and now - c.lastseen > IDLE_TIMEOUT:
+                drop(s, c.disconnect)
         for s in ewtd:
             if s in serversockets:
                 input, close = serversockets[s]
@@ -353,16 +473,46 @@ def mainloop():
                     print("-"*60)
 
 
+USAGE = '''usage: metaserver.py [-f] [--port N] [--http N] [--udp N]
+  -f          detach (run in the background)
+  --port N    TCP port for game servers and clients (default %d)
+  --http N    port of the web page listing the games (default %d)
+  --udp N     UDP port (default: the TCP port)
+Clients find it with BUBBROS_METASERVER=host:port:httpport or the Options
+page of the game.''' % (META_SERVER_PORT, META_SERVER_HTTP_PORT)
+
+def parse_args(argv):
+    import getopt
+    try:
+        opts, args = getopt.getopt(argv, 'fh', ['port=', 'http=', 'udp=', 'help'])
+    except getopt.GetoptError as e:
+        sys.exit('metaserver.py: %s\n%s' % (e, USAGE))
+    if args:
+        sys.exit(USAGE)
+    result = {'detach': False, 'port': META_SERVER_PORT,
+              'http': META_SERVER_HTTP_PORT, 'udp': None}
+    for key, value in opts:
+        if key == '-f':
+            result['detach'] = True
+        elif key in ('-h', '--help'):
+            print(USAGE)
+            sys.exit(0)
+        else:
+            result[key[2:]] = int(value)
+    if result['udp'] is None:
+        result['udp'] = result['port']
+    return result
+
 if __name__ == '__main__':
-    metaserver = MetaServer()
-    if sys.argv[1:2] == ['-f']:
+    args = parse_args(sys.argv[1:])
+    metaserver = MetaServer(args['port'], args['udp'])
+    if args['detach']:
         metaserver.detach()
     try:
-        openhttpsocket()
+        openhttpsocket(args['http'])
         print('listening to client port tcp %d / http %d / udp %d.' % (
-            META_SERVER_PORT,
-            META_SERVER_HTTP_PORT,
-            META_SERVER_UDP_PORT))
+            args['port'], args['http'], args['udp']))
+        sys.stdout.flush()
         mainloop()
     finally:
         if metaserver.ServersList:
