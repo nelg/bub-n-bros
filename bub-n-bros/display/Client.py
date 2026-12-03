@@ -43,7 +43,9 @@ def parse_cmdline(argv):
         print('  -s#  --sound=#    sound driver (see below)', file=sys.stderr)
         print('       --music=no   disable background music', file=sys.stderr)
         print('  -h   --help       display this text', file=sys.stderr)
-        print('  -m   --metaserver connect with the help of the metaserver', file=sys.stderr)
+        print('  -m   --metaserver connect with the help of the Internet server list', file=sys.stderr)
+        print('                    (default bubble.aiei.ch; set another with', file=sys.stderr)
+        print('                    BUBBROS_METASERVER=host[:port[:httpport]], empty for none)', file=sys.stderr)
         print('       --single-instance  one client per screen (used by the web launcher):', file=sys.stderr)
         print('                    exit if another started less than 30 s ago,', file=sys.stderr)
         print('                    otherwise stop it and take its place', file=sys.stderr)
@@ -51,8 +53,8 @@ def parse_cmdline(argv):
         print('  -t   --tcp        for slow or proxy connections', file=sys.stderr)
         print('  -u   --udp        for fast direct connections', file=sys.stderr)
         print('                      (default is to autodetect tcp or udp)', file=sys.stderr)
-        print('  --port UDP=# or #:#   fixed inbound udp port or host:port', file=sys.stderr)
-        print('  --port TCP=#          fixed inbound tcp port (-m only)', file=sys.stderr)
+        print('  --port UDP=#          fixed udp port (sends and receives)', file=sys.stderr)
+        print('  --port TCP=#          fixed tcp port for back-connections (-m only)', file=sys.stderr)
         print(file=sys.stderr)
         print('keys while playing:', file=sys.stderr)
         print('  F11, Alt+Enter    full screen on / off', file=sys.stderr)
@@ -114,10 +116,10 @@ def parse_cmdline(argv):
                     portname = 'BACK'
             except ValueError:
                 portname = 'CLIENT'
-            if portname == 'CLIENT' and ':' in value:
-                udphostname, value = value.split(':')
-                common.msgstruct.PORTS['sendudpto'] = udphostname
-            common.msgstruct.PORTS[portname] = int(value)
+            try:
+                common.msgstruct.PORTS[portname] = int(value)
+            except ValueError:
+                usage()
         elif key == '--cfg':
             extraopts['cfgfile'] = value
         elif key in ('-h', '--help'):
@@ -162,7 +164,7 @@ def directconnect(sockaddr):
     from socket import socket, AF_INET, SOCK_STREAM
     s = socket(AF_INET, SOCK_STREAM)
     s.connect(sockaddr)
-    return s, sockaddr
+    return s, s.getpeername()
 
 def metaconnect(metaaddr):
     from metaserver import metaclient
