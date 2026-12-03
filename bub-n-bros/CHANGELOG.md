@@ -13,6 +13,12 @@
   list of your own (with `metaserver/bubbros-metaserver.service` for
   systemd), and drops misbehaving peers.  From alexmyczko/bubbros.
 
+### Added
+
+- The Java client (`java/pclient.java`), once a web applet, runs on its
+  own: `java pclient host:port [httpport] [name]`, with sound.  The
+  prebuilt classes are rebuilt for Java 11.  From alexmyczko/bubbros.
+
 ## 2.5.0 (2026-12-02)
 
 ### Added
