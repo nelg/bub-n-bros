@@ -626,15 +626,18 @@ impl Game {
     }
 
     /// The server streams music at playing speed (one second of sound per
-    /// second), which is slow for a tune that must start now.  As soon as
-    /// we know a music file's size (from its first block), we ask for the
-    /// rest ourselves, a few blocks at a time.  The blocks are aligned with
-    /// the server's own (one second each), so when the server later sends
-    /// their MD5, they are found in the cache and not sent twice.
+    /// second) and the client plays it as it arrives, so that a server on
+    /// a slow link never has to send a whole tune at once.  Only in a web
+    /// page, where the server runs in the page itself and nothing goes
+    /// over the network, do we ask for the rest of a tune straight away:
+    /// the page cannot play pieces of a tune (decoding takes a few frames),
+    /// so it needs the whole file.  The blocks are aligned with the
+    /// server's own (one second each), so when the server later sends
+    /// their MD5, they are found and not sent twice.
     fn prefetch_music(&mut self) {
         const BLOCK: usize = 44100;       // gamesrv.Music filerate
         const IN_FLIGHT: usize = 12;      // requests outstanding per file
-        if !self.audio.music_enabled {
+        if !crate::net::WEB || !self.audio.music_enabled {
             return;
         }
         let mut requests = Vec::new();

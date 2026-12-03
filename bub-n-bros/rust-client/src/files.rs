@@ -82,8 +82,16 @@ impl DataFile {
 
     /// Length of the data available without holes from position 0.
     pub fn contiguous_len(&self) -> usize {
-        let mut end = 0;
+        self.contiguous_end(0)
+    }
+
+    /// End of the bytes received without a gap from `start` on.
+    pub fn contiguous_end(&self, start: usize) -> usize {
+        let mut end = start;
         for (&pos, data) in &self.blocks {
+            if pos + data.len() <= end {
+                continue;
+            }
             if pos > end {
                 break;
             }
