@@ -163,7 +163,9 @@ class PageServer:
 
     def loadoptionfile(self):
         data = None
-        for filename in (self.filename, self.OLDCONFIGFILE):
+        for filename in (self.filename, getattr(self, 'OLDCONFIGFILE', None)):
+            if filename is None:
+                continue
             try:
                 with open(filename, 'r') as f:
                     data = f.read().strip()
