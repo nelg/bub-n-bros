@@ -27,6 +27,7 @@ class BubBobGame(gamesrv.Game):
     FnDesc = "Bub & Bob"
     FnBasePath = "bubbob"
     Quiet = 0
+    Debug = 0       # --debug: Ctrl-C during a game opens pdb
     End = 0
 
     def __init__(self, levelfile,
@@ -51,6 +52,7 @@ class BubBobGame(gamesrv.Game):
         self.autoreset  = autoreset
         self.metaserver = metaserver
         self.f_monsters = monsters
+        self.metastatus = None     # 'listed', 'unreachable' or 'unset'
         self.updatemetaserver()
         levelsname, ext = os.path.splitext(os.path.basename(levelfile))
         self.FnDesc     = BubBobGame.FnDesc + ' ' + levelsname
@@ -127,8 +129,9 @@ class BubBobGame(gamesrv.Game):
         else:
             self.FnServerInfo('Ooops -- server crash!')
         from player import BubPlayer
-        if kbd and not [p for p in BubPlayer.PlayerList if p.isplaying()]:
-            return 0
+        if kbd and (not self.Debug or
+                    not [p for p in BubPlayer.PlayerList if p.isplaying()]):
+            return 0    # Ctrl-C stops the server, also during a game
         import traceback
         print("-"*60)
         traceback.print_exc()
@@ -180,8 +183,15 @@ class BubBobGame(gamesrv.Game):
         if self.metaserver and (self.autoreset or self.End != 'gameover'):
             setuppath('metaserver')
             import metaclient
-            metaclient.meta_register(self)
-            print('.')
+            if metaclient.address() is None:
+                if self.metastatus != 'unset':
+                    print('bb.py: not listed: %s' % metaclient.NOT_SET,
+                          file=sys.stderr)
+                metaclient.meta_unregister(self)
+                self.metastatus = 'unset'
+            else:
+                metaclient.meta_register(self)  # sets self.metastatus
+            #print('.')
         else:
             try:
                 import metaclient
@@ -216,20 +226,29 @@ def parse_cmdline(argv):
         print('or:', file=sys.stderr)
         print('  python bb.py [level-file.bin] [-m] [-b#] [-s#] [-l#] [-M#]', file=sys.stderr)
         print('with options:', file=sys.stderr)
-        print('  -m  --metaserver  register the server on the Metaserver so anyone can join', file=sys.stderr)
-        print('  -b#  --begin #    start at board number # (default 1)', file=sys.stderr)
-        print('       --start #    synonym for --begin', file=sys.stderr)
-        print('       --final #    end at board number # (default 100)', file=sys.stderr)
-        print('  -s#  --step #     advance board number by steps of # (default 1)', file=sys.stderr)
-        print('  -l#  --lives #    limit the number of lives to #', file=sys.stderr)
-        print('       --extralife #    gain extra life every # points', file=sys.stderr)
-        print('       --limitlives #    max # of lives player can gain in one board', file=sys.stderr)
-        print('  -M#  --monsters # multiply the number of monsters by #', file=sys.stderr)
-        print('                      (default between 1.0 and 2.0 depending on # of players)', file=sys.stderr)
-        print('  -i   --infinite   restart the server at the end of the game', file=sys.stderr)
-        print('  --port LISTEN=#   set fixed tcp port for game server', file=sys.stderr)
-        print('  --port HTTP=#     set fixed tcp port for http server', file=sys.stderr)
-        print('  -h   --help       display this text', file=sys.stderr)
+        print('  -m  --metaserver     list the server on the Internet server list (set it', file=sys.stderr)
+        print('                         with BUBBROS_METASERVER=host[:port[:httpport]] or on', file=sys.stderr)
+        print('                         the Options page)', file=sys.stderr)
+        print('  -b#  --begin #       start at board number # (default 1)', file=sys.stderr)
+        print('       --start #       synonym for --begin', file=sys.stderr)
+        print('       --final #       end at board number # (default 100)', file=sys.stderr)
+        print('  -s#  --step #        advance board number by steps of # (default 1)', file=sys.stderr)
+        print('  -l#  --lives #       limit the number of lives to #', file=sys.stderr)
+        print('       --extralife #   gain extra life every # points', file=sys.stderr)
+        print('       --limitlives #  max # of lives player can gain in one board', file=sys.stderr)
+        print('  -M#  --monsters #    multiply the number of monsters by #', file=sys.stderr)
+        print('                         (default 1.0-2.0 depending on # of players)', file=sys.stderr)
+        print('  -i   --infinite      restart the server at the end of the game', file=sys.stderr)
+        print('       --debug         Ctrl-C during a game opens pdb, then restarts the board', file=sys.stderr)
+        print('                         (without it, Ctrl-C stops the server)', file=sys.stderr)
+        print('  --port LISTEN=#      tcp and udp, the game server (default: chosen by the', file=sys.stderr)
+        print('                         system)', file=sys.stderr)
+        print('  --port HTTP=#        tcp, the http server (default: 8000 or next free one)', file=sys.stderr)
+        print('  --port BROADCAST=#   udp, the port on the clients where the frames are sent', file=sys.stderr)
+        print('                         by broadcast on a local network (default: random', file=sys.stderr)
+        print('                         in 18000-18999)', file=sys.stderr)
+        print('                         (default: chosen by the system)', file=sys.stderr)
+        print('  -h   --help          display this text', file=sys.stderr)
         #print >> sys.stderr, '  -rxxx record the game in file xxx'
         sys.exit(1)
 
@@ -243,7 +262,8 @@ def parse_cmdline(argv):
                             ['metaserver', 'start=', 'step=',
                              'lives=', 'monsters=', 'infinite', 'help',
                              'extralife=', 'limitlives=', 'final=',
-                             'saveurlto=', 'quiet', 'port=', 'makeimages'])
+                             'saveurlto=', 'quiet', 'debug', 'port=',
+                             'makeimages'])
     except error as e:
         print('bb.py: %s' % str(e), file=sys.stderr)
         print(file=sys.stderr)
@@ -281,6 +301,8 @@ def parse_cmdline(argv):
             save_url_to = value
         elif key == '--quiet':
             quiet = 1
+        elif key == '--debug':
+            BubBobGame.Debug = 1
         elif key == '--port':
             portname, portvalue = value.split('=')
             portvalue = int(portvalue)
@@ -330,7 +352,10 @@ setup()
 def main():
     parse_cmdline(sys.argv[1:])
     if not PROFILE:
-        gamesrv.mainloop()
+        try:
+            gamesrv.mainloop()
+        except KeyboardInterrupt:
+            sys.exit(130)       # Ctrl-C: no traceback
     else:
         import profile
         prof = profile.Profile()
