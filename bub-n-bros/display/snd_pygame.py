@@ -57,25 +57,6 @@ class Sound:
         except Exception:
             return pygame.mixer.Sound(f.freezefilename())
 
-    boosted_musics = {}
-
-    def louder_music_file(self, filename):
-        # a louder 16-bit copy of a music file, in a temporary file
-        try:
-            key = filename, os.path.getmtime(filename), os.path.getsize(filename)
-            if key not in self.boosted_musics:
-                f = open(filename, 'rb')
-                data = f.read()
-                f.close()
-                name = caching.mktemp('.wav')
-                f = open(name, 'wb')
-                f.write(wavboost.boost_wav(data))
-                f.close()
-                self.boosted_musics[key] = name
-            return self.boosted_musics[key]
-        except Exception:
-            return filename
-
     def flop(self):
         # the events are not processed if pygame is not also the display,
         # so ENDMUSICEVENT will not arrive -- poll for end of music
@@ -131,8 +112,9 @@ class Sound:
                     pygame.mixer.music.stop()
                     self.cmusics = None
                     return
-            pygame.mixer.music.load(self.louder_music_file(
-                musics[c].freezefilename()))
+            # the music is played from the client's cache file while the
+            # server streams the rest of it (about a second ahead)
+            pygame.mixer.music.load(musics[c].freezefilename())
             pygame.mixer.music.play()
             self.update_music_volume()
             self.cmusics = musics, loop_from, c+1

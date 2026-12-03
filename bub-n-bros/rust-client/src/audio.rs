@@ -108,9 +108,9 @@ fn gain(volume: f32) -> f32 {
     volume * volume
 }
 
-/// Music that is still downloading is played in pieces of this length.
+/// Music that is still downloading is played in pieces of what has
+/// arrived so far, up to this length.
 const SEGMENT_SECONDS: usize = 12;
-const FIRST_SEGMENT_SECONDS: usize = 3;
 
 /// Layout of a PCM WAV file: where its data is and how to rebuild a header.
 #[derive(Clone)]
@@ -315,8 +315,8 @@ impl Audio {
     /// The server streams the music files about one second ahead of
     /// playing them, so a file is usually not complete when it must start.
     /// Complete files are played in one go; others are played in pieces of
-    /// SEGMENT_SECONDS, each started when the previous one ends and its
-    /// data has arrived.
+    /// the data received so far (at most SEGMENT_SECONDS), each started
+    /// when the previous one ends.
     pub fn update(&mut self, time: f64, store: &DataStore) {
         self.poll_loading();
         if !self.music_enabled {
@@ -417,13 +417,17 @@ impl Audio {
             Some(l) => l,
             None => return,
         };
-        // a short first piece, so that the music starts soon
-        let seconds = if pos == 0 { FIRST_SEGMENT_SECONDS } else { SEGMENT_SECONDS };
-        let mut seg = layout.byte_rate * seconds;
-        seg -= seg % layout.block_align;
+        // everything received from here on, up to SEGMENT_SECONDS: the
+        // server streams about one second per second, a little ahead of
+        // the playing, so the pieces are usually a second or two long
+        let mut seg = layout.byte_rate * SEGMENT_SECONDS;
+        let have = f.contiguous_end(layout.data_start + pos)
+            .saturating_sub(layout.data_start + pos);
+        seg = seg.min(have);
+        seg -= seg % layout.block_align.max(1);
         let end = (pos + seg).min(layout.data_len);
         if end <= pos {
-            return;
+            return; // not downloaded yet: try again next frame
         }
         let samples = match f.slice(layout.data_start + pos, layout.data_start + end) {
             Some(s) => s,
