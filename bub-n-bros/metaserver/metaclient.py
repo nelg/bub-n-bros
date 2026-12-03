@@ -1,35 +1,116 @@
 import sys, os, time, random, ast
 from select import select
 from socket import *
-try:
-    from .metastruct import *
-except ImportError:
-    from metastruct import *
+from metastruct import *
 
-_SERVER = 'ctpug.org.za'
-
-METASERVER = (_SERVER, 8055)
-METASERVER_UDP = (_SERVER, 8055)
-METASERVER_URL = 'http://%s:8050/bub-n-bros.html' % (_SERVER,)
 VERSION_TAG = 1601
 
-def connect(failure=[]):
+# The meta-server keeps the list of Internet games.  The public one,
+# ctpug.org.za, no longer runs, so there is no default: set one with the
+# environment variable below or on the Options page ("metaserver" in the
+# configuration file), as HOST, HOST:PORT or HOST:PORT:HTTPPORT.
+ENVIRON_VAR = 'BUBBROS_METASERVER'
+DEFAULT_PORT = 8055         # TCP and UDP
+DEFAULT_HTTP_PORT = 8050    # the page listing the games
+DEFAULT_ADDRESS = 'bubble.aiei.ch'    # public list run by Alex Myczko
+CONNECT_TIMEOUT = 3.0
+NOT_SET = ('no meta-server is set (environment variable %s, or the '
+           'Options page)' % ENVIRON_VAR)
+
+def parse_address(text):
+    """'host[:port[:httpport]]' -> (host, port, httpport); ValueError if
+    malformed, None if empty."""
+    text = (text or '').strip()
+    if not text:
+        return None
+    parts = text.split(':')
+    if len(parts) > 3 or not parts[0]:
+        raise ValueError('bad meta-server address %r' % (text,))
+    try:
+        port = int(parts[1]) if len(parts) > 1 and parts[1] else DEFAULT_PORT
+        httpport = (int(parts[2]) if len(parts) > 2 and parts[2]
+                    else DEFAULT_HTTP_PORT)
+    except ValueError:
+        raise ValueError('bad meta-server address %r' % (text,))
+    return parts[0], port, httpport
+
+def configured_address():
+    """The text of the meta-server setting, environment first, then the
+    configuration file of the web page (local options of this host), then
+    DEFAULT_ADDRESS.  An empty setting means none."""
+    text = os.environ.get(ENVIRON_VAR)
+    if text is not None:
+        return text
+    try:
+        from common import configfile
+    except ImportError:
+        import configfile
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
+    try:
+        with open(configfile.path(root)) as f:
+            data = ast.literal_eval(f.read().strip() or '{}')
+    except (OSError, SyntaxError, ValueError):
+        data = {}
+    text = data.get(gethostname(), {}).get('metaserver')
+    if text is None:
+        return DEFAULT_ADDRESS
+    return text
+
+def address():
+    """(host, port, httpport) of the meta-server, or None if none is set
+    or the setting cannot be read (a message is printed then)."""
+    text = configured_address()
+    try:
+        return parse_address(text)
+    except ValueError as e:
+        print('*** %s' % e, file=sys.stderr)
+        return None
+
+def list_url(addr):
+    return 'http://%s:%d/bub-n-bros.html' % (addr[0], addr[2])
+
+def connect(failure=[], addr=None):
     if len(failure) >= 2:
         return None
-    print('Connecting to the meta-server %s:%d...' % METASERVER, file=sys.stderr)
+    if addr is None:
+        addr = address()
+    if addr is None:
+        print('*** %s' % NOT_SET, file=sys.stderr)
+        return None
+    print('Connecting to the meta-server %s:%d...' % addr[:2], file=sys.stderr)
     try:
         s = socket(AF_INET, SOCK_STREAM)
-        s.connect(METASERVER)
+        s.settimeout(CONNECT_TIMEOUT)
+        s.connect(addr[:2])
+        s.settimeout(None)
     except error as e:
-        print('*** cannot contact meta-server:', str(e), file=sys.stderr)
+        print('*** cannot contact meta-server %s:%d: %s' % (addr[:2] + (e,)),
+              file=sys.stderr)
         failure.append(e)
         return None
     else:
         print('connected.', file=sys.stderr)
     return s
 
-def setcheckinterval(n):
-    pass   # sys.setcheckinterval() no longer exists in Python 3
+def reachable(addr):
+    """None if the meta-server at addr accepts a connection, else the
+    reason, as text."""
+    try:
+        s = create_connection(addr[:2], CONNECT_TIMEOUT)
+    except (error, OSError) as e:
+        return str(e) or e.__class__.__name__
+    s.close()
+    return None
+
+# Python 2 tuned thread switching with sys.setcheckinterval(): 4096
+# bytecodes normally (the game loop runs undisturbed), 64 while the
+# helper threads of a connection handshake must answer quickly.  Python 3
+# switches threads by time instead; the default (5 ms) plays the role
+# of the normal setting and 0.5 ms that of the fast one.
+def set_fast_thread_switching(fast):
+    sys.setswitchinterval(0.0005 if fast else 0.005)
+
+set_fast_thread_switching(False)
 
 
 def float2str(f):
@@ -88,21 +169,20 @@ class MetaClientSrv(MessageSocket):
             f = io.StringIO()
             print(sys.version, file=f)
             print('platform:   ', sys.platform, file=f)
-            print('executable: ', sys.executable, file=f)
-            print('argv:       ', sys.argv, file=f)
-            print('cwd:        ', os.getcwd(), file=f)
+            print('argv:       ', [os.path.basename(a) for a in sys.argv[:1]]
+                  + sys.argv[1:], file=f)
             print('version tag:', VERSION_TAG, file=f)
             print(file=f)
             traceback.print_exc(file = f)
-            self.s.sendall(message(MMSG_TRACEBACK, f.getvalue()))
+            self.s.sendall(message(MMSG_TRACEBACK, f.getvalue().encode('utf-8')))
 
     def msg_wakeup(self, origin, *rest):
         if self.lastwakeup is None or time.time()-self.lastwakeup > 4.0:
             def fastresponses(wakeup):
-                setcheckinterval(64)
+                set_fast_thread_switching(True)
                 time.sleep(12.01)
                 if self.lastwakeup == wakeup:
-                    setcheckinterval(4096)
+                    set_fast_thread_switching(False)
                     self.synsockets.clear()
             import _thread
             self.lastwakeup = time.time()
@@ -110,7 +190,7 @@ class MetaClientSrv(MessageSocket):
 
     def msg_connect(self, origin, port, *rest):
         def connect(origin, port):
-            host, _ = origin.split(':')
+            host, _ = origin.decode('ascii').split(':')
             addr = host, port
             s = socket(AF_INET, SOCK_STREAM)
             print('backconnecting to', addr, file=sys.stderr)
@@ -125,7 +205,7 @@ class MetaClientSrv(MessageSocket):
 
     def msg_udp_conn(self, origin, secret, port, *rest):
         def connect(origin, secret, port):
-            host, _ = origin.split(':')
+            host, _ = origin.decode('ascii').split(':')
             addr = host, port
             s = socket(AF_INET, SOCK_DGRAM)
             print('udp connecting to', addr, file=sys.stderr)
@@ -133,14 +213,8 @@ class MetaClientSrv(MessageSocket):
             mysecret = random.randrange(0, 65536)
             packet = b'B' + bytes([  secret & 0xFF,   secret >> 8,
                                    mysecret & 0xFF, mysecret >> 8])
-            try:
-                from .socketoverudp import SocketOverUdp
-            except ImportError:
-                from socketoverudp import SocketOverUdp
-            try:
-                from .socketoverudp import SOU_RANGE_START, SOU_RANGE_STOP
-            except ImportError:
-                from socketoverudp import SOU_RANGE_START, SOU_RANGE_STOP
+            from socketoverudp import SocketOverUdp
+            from socketoverudp import SOU_RANGE_START, SOU_RANGE_STOP
             for i in range(5):
                 #print 'sending', repr(packet)
                 s.send(packet)
@@ -204,7 +278,8 @@ class MetaClientSrv(MessageSocket):
     def msg_ping(self, origin, *rest):
         # ping time1  -->  pong time2 time1
         self.s.sendall(message(MMSG_ROUTE, origin,
-                               RMSG_PONG, float2str(time.time()), *rest))
+                               RMSG_PONG, float2str(time.time()).encode('ascii'),
+                               *rest))
 
     def msg_sync(self, origin, clientport, time3, time2, time1, *rest):
         time4 = time.time()
@@ -217,7 +292,7 @@ class MetaClientSrv(MessageSocket):
         doubleping = (str2float(time3)-str2float(time1)) + (time4-str2float(time2))
         connecttime = time4 + doubleping / 4.0
         def connect(origin, port, connecttime, s):
-            host, _ = origin.split(':')
+            host, _ = origin.decode('ascii').split(':')
             addr = host, port
             delay = connecttime - time.time()
             #print 'sleep(%r)' % delay
@@ -259,10 +334,11 @@ def meta_register(game):
     if not metaclisrv or metaclisrv.closed:
         s = connect()
         if not s:
-            return
+            return False
         metaclisrv = MetaClientSrv(s, game)
     metaclisrv.s.sendall(message(MMSG_INFO, encodedict(info)) +
                          message(MMSG_START, port))
+    return True
 
 def meta_unregister(game):
     global metaclisrv
@@ -291,7 +367,8 @@ class Event:
 class MetaClientCli:
     fatalerror = False
     
-    def __init__(self, serverkey, backconnectport):
+    def __init__(self, serverkey, backconnectport, metaserver):
+        self.metaserver = metaserver[:2]    # (host, port), TCP and UDP
         self.resultsocket = None
         self.serverkey = serverkey
         self.backconnectport = backconnectport
@@ -308,8 +385,11 @@ class MetaClientCli:
         self.inputmsgqueue = []
         self.gotudpport = None
         if not (PORTS.get('CLIENT') or PORTS.get('sendudpto')):
-            self.s = connect()
-            _thread.start_new_thread(self.acquire_udp_port, ())
+            self.s = connect(addr=self.metaserver)
+            if self.s is not None:
+                _thread.start_new_thread(self.acquire_udp_port, ())
+            else:
+                self.ev2.signal()     # no meta-server: no outside UDP port
         else:
             self.s = None
             self.ev2.signal()
@@ -325,7 +405,7 @@ class MetaClientCli:
         return self.resultsocket
 
     def done(self):
-        setcheckinterval(4096)
+        set_fast_thread_switching(False)
 
     def bipbip(self):
         while self.resultsocket is None:
@@ -376,7 +456,7 @@ class MetaClientCli:
     def try_indirect_connect(self):
         import _thread, time
         if not self.s:
-            self.s = connect()
+            self.s = connect(addr=self.metaserver)
         if not self.s:
             return
         self.routemsg(RMSG_WAKEUP)
@@ -400,7 +480,8 @@ class MetaClientCli:
                     s.bind(('', INADDR_ANY))
                     _, port = s.getsockname()
                     self.socketcache[port] = s
-                    self.routemsg(RMSG_SYNC, port, float2str(now), *msg[2:])
+                    self.routemsg(RMSG_SYNC, port, float2str(now).encode('ascii'),
+                                  *msg[2:])
 
     def sendmsg(self, data):
         self.sendlock.acquire()
@@ -410,20 +491,20 @@ class MetaClientCli:
             self.sendlock.release()
 
     def routemsg(self, *rest):
-        self.sendmsg(message(MMSG_ROUTE, self.serverkey, *rest))
+        self.sendmsg(message(MMSG_ROUTE, self.serverkey.encode('ascii'), *rest))
 
     def _readnextmsg(self, blocking):
         self.recvlock.acquire()
         try:
             while 1:
                 msg, self.buffer = decodemessage(self.buffer)
-                msg = textmessage(msg)
                 if msg is not None:
                     if msg[0] == RMSG_UDP_ADDR:
                         if len(msg) > 2:
-                            self.gotudpport = msg[1], int(msg[2])
+                            self.gotudpport = msg[1].decode('ascii'), int(msg[2])
                         continue
-                    if msg[0] == RMSG_NO_HOST and msg[1] == self.serverkey:
+                    if (msg[0] == RMSG_NO_HOST and
+                            msg[1] == self.serverkey.encode('ascii')):
                         print(('*** server %r is not registered'
                                              ' on the meta-server' % (msg[1],)), file=sys.stderr)
                         self.fatalerror = True
@@ -461,12 +542,12 @@ class MetaClientCli:
 
     def send_ping(self):
         sys.stderr.write('. ')
-        self.routemsg(RMSG_PING, float2str(time.time()))
+        self.routemsg(RMSG_PING, float2str(time.time()).encode('ascii'))
 
     def try_synconnect(self, origin, remoteport, localport, *rest):
         sys.stderr.write('+ ')
         s = self.socketcache[localport]
-        remotehost, _ = origin.split(':')
+        remotehost, _ = origin.decode('ascii').split(':')
         remoteaddr = remotehost, remoteport
         try:
             s.connect(remoteaddr)
@@ -511,10 +592,7 @@ class MetaClientCli:
         for name in ('*udpsock*', 'CLIENT'):
             if name in PORTS:
                 del PORTS[name]
-        try:
-            from .socketoverudp import SocketOverUdp
-        except ImportError:
-            from socketoverudp import SocketOverUdp
+        from socketoverudp import SocketOverUdp
         sock = SocketOverUdp(s, (originalsecret, remotesecret))
         #print 'sending', repr(packet)
         sock.sendall(packet)
@@ -542,9 +620,9 @@ class MetaClientCli:
         try:
             s = socket(AF_INET, SOCK_DGRAM)
             s.bind(('', INADDR_ANY))
-            randomdata = hex(random.randrange(0, sys.maxsize))
+            randomdata = hex(random.randrange(0, sys.maxsize)).encode('ascii')
             for i in range(5):
-                s.sendto(randomdata.encode('ascii'), METASERVER_UDP)
+                s.sendto(randomdata, self.metaserver)
                 time.sleep(0.05)
                 self.sendmsg(message(MMSG_UDP_ADDR, randomdata))
                 time.sleep(0.05)
@@ -562,10 +640,11 @@ class MetaClientCli:
 
 
 def meta_connect(serverkey, backconnectport=None):
-    global METASERVER
-    if PORTS.get('SSH_RELAY'):
-        METASERVER = PORTS['SSH_RELAY']
-    c = MetaClientCli(serverkey, backconnectport)
+    metaserver = PORTS.get('SSH_RELAY') or address()
+    if metaserver is None:
+        print('*** %s' % NOT_SET, file=sys.stderr)
+        return None
+    c = MetaClientCli(serverkey, backconnectport, metaserver)
     s = c.run()
     c.done()
     return s
@@ -578,7 +657,7 @@ def print_server_list():
         while decodemessage(buffer)[0] is None:
             buffer += s.recv(8192)
         s.close()
-        msg = textmessage(decodemessage(buffer)[0])
+        msg = decodemessage(buffer)[0]
         assert msg[0] == RMSG_LIST
         entries = decodedict(msg[1])
         if not entries:
@@ -602,8 +681,8 @@ def print_server_list():
                         print(addr)
                 value = decodedict(value)
                 print(' %-25s | %-30s | %s' % (
-                    key, value.get('desc', '<no description>'),
-                    value.get('extradesc', '')))
+                    key, totext(value.get('desc', '<no description>')),
+                    totext(value.get('extradesc', ''))))
             print()
 
 if __name__ == '__main__':
