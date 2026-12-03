@@ -91,8 +91,9 @@ Known limitations of the Python 3 version:
   * the clock bonus is disabled: it relied on the 'statesaver'
     extension, which copies running generators and cannot be built for
     Python 3 (the game already ran without it when it was not compiled);
-  * the 'linux' sound driver needs the old linuxaudiodev and audioop
-    modules, which are gone from Python 3; use the pygame sound driver;
+  * the 'linux' (OSS, /dev/dsp) sound driver needs the audioop module,
+    which Python 3.13 removed: install audioop-lts (pip) to use it;
+    the pygame sound driver needs nothing more;
   * the native Windows driver (display/windows/wingame.c) has not been
     ported; use pygame on Windows.
 

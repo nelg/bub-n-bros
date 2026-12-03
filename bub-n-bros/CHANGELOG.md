@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The `linux` sound driver (OSS, `/dev/dsp`, or `$AUDIODEV`) works on
+  Python 3 again: it talks to the device itself instead of through
+  `linuxaudiodev`.  It still needs `audioop` (`pip install audioop-lts`
+  on Python 3.13 and later).  From alexmyczko/bubbros.
+
 ## 2.5.0 (2026-12-02)
 
 ### Added
