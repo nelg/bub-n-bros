@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Network
+
+- Protocol 4, from alexmyczko/bubbros: the server sends each client a
+  UDP token (`MSG_UDP_TOKEN`); the client sends it back from its UDP
+  port, and the server sends the frames to the address that datagram
+  came from, out of its game port.  Games now work through home routers
+  (NAT) without opening ports for the clients.  The game's sockets go
+  through a transport layer (`common/transport.py`), the meta-server can
+  set up UDP connections through the game port, the HTTP server runs in
+  threads of its own, and the client falls back to TCP when the frames
+  cannot come over UDP.  The Python and Rust clients speak protocol 4,
+  and still play with older servers; older clients still play with this
+  server.
+
 ### Security
 
 - The client trusts game servers less, now that anyone can list a game

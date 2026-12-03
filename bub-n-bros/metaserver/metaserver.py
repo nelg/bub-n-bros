@@ -30,7 +30,8 @@ SEND_TIMEOUT = 5.0          # a peer that does not read is dropped
 IDLE_TIMEOUT = 120.0        # connections without a listed game
 SWEEP_INTERVAL = 10.0       # how often mainloop() looks for idle ones
 MAX_TRACEBACKS = 100        # crash report files kept
-MAX_TRACEBACK_SIZE = 16384   # a real traceback is a few KB
+MAX_TRACEBACK_SIZE = 16384  # a real traceback is a few KB
+MAX_HTTP_THREADS = 256      # max http connections
 # where crash reports go: systemd's StateDirectory=, else next to this file
 TB_DIR = os.environ.get('STATE_DIRECTORY', '').split(':')[0] or HERE
 
@@ -56,8 +57,11 @@ class MetaServer:
         serversockets[s] = self.clientconnect, sys.exit
         self.udpsock = socket(AF_INET, SOCK_DGRAM)
         self.udpsock.bind(('', udpport))
+        self.udpport = self.udpsock.getsockname()[1]
         serversockets[self.udpsock] = self.udp_message, None
         self.udpdata = []
+        self.punches = {}       # {nonce: (client, client addr, secret,
+                                #          server, time)}
 
     def detach(self):
         pid = os.fork()
@@ -124,6 +128,25 @@ class MetaServer:
         self.udpdata.append((data, addr))
         if len(self.udpdata) > 50:
             del self.udpdata[0]
+        if data in self.punches:
+            self.introduce(self.punches.pop(data), addr)
+
+    def introduce(self, punch, serveraddr):
+        # the server's game port, as seen from here: give each side the
+        # other's address, and both send to the other
+        client, clientaddr, secret, server, t = punch
+        host, port = clientaddr
+        server.sendmsg(message(RMSG_PUNCH, client.key.encode('utf-8'),
+                               host.encode('ascii'), port, secret))
+        host, port = serveraddr
+        client.sendmsg(message(RMSG_PUNCH, server.serverkey.encode('utf-8'),
+                               host.encode('ascii'), port))
+
+    def forget_old_punches(self):
+        limit = time.time() - 10.0
+        for nonce, punch in list(self.punches.items()):
+            if punch[-1] < limit:
+                del self.punches[nonce]
 
 
 class Connexion(MessageSocket):
@@ -221,6 +244,33 @@ class Connexion(MessageSocket):
             print(tb[:MAX_TRACEBACK_SIZE].decode('utf-8', 'replace'), file=f)
             f.close()
 
+    def sendmsg(self, data):
+        try:
+            self.s.sendall(data)
+        except error:
+            drop(self.s, self.disconnect)
+
+    def msg_punch(self, serverkey, pattern, secret, *rest):
+        # a client asks to be introduced to a server, for a UDP connection
+        # through their NATs: we know the client's UDP address from its
+        # 'pattern'; the server sends us a 'nonce' from its game port
+        key = serverkey.decode('utf-8', 'replace')
+        try:
+            server = metaserver.getserver(key)
+        except KeyError:
+            self.sendmsg(message(RMSG_PUNCH, serverkey))
+            return
+        for data, addr in reversed(metaserver.udpdata):
+            if data == pattern:
+                break
+        else:
+            self.sendmsg(message(RMSG_PUNCH, serverkey))
+            return
+        metaserver.forget_old_punches()
+        nonce = b'!' + os.urandom(12)
+        metaserver.punches[nonce] = (self, addr, secret, server, time.time())
+        server.sendmsg(message(RMSG_PUNCH_PROBE, nonce, metaserver.udpport))
+
     def msg_udp_addr(self, pattern, *rest):
         for data, addr in metaserver.udpdata:
             if data == pattern:
@@ -242,6 +292,7 @@ class Connexion(MessageSocket):
         MMSG_ROUTE: msg_route,
         MMSG_TRACEBACK: msg_traceback,
         MMSG_UDP_ADDR:  msg_udp_addr,
+        MMSG_PUNCH:     msg_punch,
         }
 
 
@@ -364,17 +415,12 @@ httpserver.register('mbub.png', httpserver.fileloader(os.path.join(HERE, 'mbub.p
 httpserver.register('home.png', httpserver.fileloader(os.path.join(HERE, 'home.png'), 'image/png'), public=True)
 
 def openhttpsocket(port = META_SERVER_HTTP_PORT):
-    from http.server import HTTPServer
-    class ServerClass(HTTPServer):
-        def get_request(self):
-            sock, addr = self.socket.accept()
-            sock.settimeout(5.0)
-            return sock, addr
     HandlerClass = httpserver.MiniHandler
     server_address = ('', port)
-    httpd = ServerClass(server_address, HandlerClass)
-    s = httpd.socket
-    serversockets[s] = httpd.handle_request, None
+    httpd = httpserver.ThreadedServer(server_address, HandlerClass)
+    httpd.MAX_THREADS = MAX_HTTP_THREADS
+    caller = httpserver.serve_in_threads(httpd)
+    serversockets[caller.wakesock] = caller.run_pending, None
 
 
 # ____________________________________________________________
