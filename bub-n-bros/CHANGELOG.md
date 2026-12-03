@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Internet games work again: the meta-server (the list of Internet games)
+  is now `bubble.aiei.ch`, run by Alex Myczko, instead of the long gone
+  `ctpug.org.za`.  It can be changed on the Options page (Network
+  options), or with `BUBBROS_METASERVER=host[:port[:httpport]]` (empty
+  for none); the main page says when the list is unset or unreachable,
+  and whether your game is listed.  `metaserver/metaserver.py` runs a
+  list of your own (with `metaserver/bubbros-metaserver.service` for
+  systemd), and drops misbehaving peers.  From alexmyczko/bubbros.
+
 ## 2.5.0 (2026-12-02)
 
 ### Added
