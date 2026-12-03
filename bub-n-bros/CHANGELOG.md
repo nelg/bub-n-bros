@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The clock (Time Machine) bonuses are back.  Instead of copying the
+  running generators (the Python 2 `statesaver` extension), the game
+  keeps a checkpoint of each board when play starts and the players'
+  inputs, and goes back in time by replaying them (`bubbob/timeline.py`,
+  tested in `tests/test_timeline.py`).  From alexmyczko/bubbros.
+
 ## 2.5.0 (2026-12-02)
 
 ### Added

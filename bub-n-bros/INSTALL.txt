@@ -88,9 +88,6 @@ servers on the local network.
 
 Known limitations of the Python 3 version:
 
-  * the clock bonus is disabled: it relied on the 'statesaver'
-    extension, which copies running generators and cannot be built for
-    Python 3 (the game already ran without it when it was not compiled);
   * the 'linux' sound driver needs the old linuxaudiodev and audioop
     modules, which are gone from Python 3; use the pygame sound driver;
   * the native Windows driver (display/windows/wingame.c) has not been
