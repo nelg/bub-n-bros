@@ -100,8 +100,9 @@ player's name.  Both may be left out.
 
 Known limitations of the Python 3 version:
 
-  * the 'linux' sound driver needs the old linuxaudiodev and audioop
-    modules, which are gone from Python 3; use the pygame sound driver;
+  * the 'linux' (OSS, /dev/dsp) sound driver needs the audioop module,
+    which Python 3.13 removed: install audioop-lts (pip) to use it;
+    the pygame sound driver needs nothing more;
   * the native Windows driver (display/windows/wingame.c) must be
     compiled: in display/, "python setup.py build_ext -i" with Visual
     C++ 14 (Visual Studio 2015 or later, or its free Build Tools).
