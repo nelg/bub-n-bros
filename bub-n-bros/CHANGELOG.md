@@ -4,6 +4,14 @@
 
 ### Added
 
+- The native Windows display and sound driver (`display/windows/wingame.c`,
+  built with `python setup.py build_ext -i` in `display/`) is ported to
+  Python 3: resizable and scaled window, full screen, slightly
+  transparent bubbles and game controllers.  Downloaded sounds also open
+  on Windows with pygame, and the web launcher no longer leaves a console
+  window open.  From alexmyczko/bubbros; a GitHub workflow
+  (windows-driver) builds it.
+
 - pygame client: game controllers (gamepads).  Their buttons, sticks and
   D-pads are chosen like keys when you pick your keys; controllers can be
   plugged in during the game; `--controller=no` (or the Options page)
