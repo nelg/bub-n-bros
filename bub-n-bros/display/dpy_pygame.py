@@ -8,7 +8,9 @@ try:
     from . import sdlaudio
 except ImportError:
     import sdlaudio
-sdlaudio.setup()     # before pygame initializes its sound
+# the game's name in the sound settings: SDL reads it once, when its
+# audio starts, so set it now (see sdlaudio.py)
+sdlaudio.setup()
 import pygame
 from pygame.locals import *
 try:

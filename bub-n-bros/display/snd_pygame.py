@@ -3,7 +3,9 @@ try:
     from . import wavboost, caching, sdlaudio
 except ImportError:
     import wavboost, caching, sdlaudio
-sdlaudio.setup()     # before pygame initializes its sound
+# the game's name in the sound settings: SDL reads it once, when its
+# audio starts, so set it now (see sdlaudio.py)
+sdlaudio.setup()
 try:
     from .modes import musichtmloptiontext as htmloptionstext
 except ImportError:
