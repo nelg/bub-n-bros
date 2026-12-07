@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- The clock (Time Machine) bonuses are back.  Instead of copying the
+  running generators (the Python 2 `statesaver` extension), the game
+  keeps a checkpoint of each board when play starts and the players'
+  inputs, and goes back in time by replaying them (`bubbob/timeline.py`,
+  tested in `tests/test_timeline.py`).  From alexmyczko/bubbros.
+
 ### Added
 
 - The native Windows display and sound driver (`display/windows/wingame.c`,
