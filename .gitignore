@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+# coloured copies made by bubbob/images/buildcolors.py when the game runs
+bub-n-bros/bubbob/ext*/image1-[2-9].ppm
+bub-n-bros/bubbob/images/*_[2-9].ppm
