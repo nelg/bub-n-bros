@@ -19,15 +19,19 @@ EMPTY_PAGE = '''<html>
 </html>
 '''
 
+# Browsers no longer run Java applets, so the page tells how to join with
+# one of the clients instead.  The Java client (java/pclient.java) runs
+# on its own now, and still fetches its sounds from this web server.
 INDEX_PAGE = '''<html>
 <head><title>%(title)s</title></head>
 <body><h1>%(title)s</h1>
- <applet code=pclient.class width=%(width)s height=%(height)s>
-  <param name="gameport" value="%(gameport)d">
-  %(names1)s
- </applet>
-<br>
-<p align="center"><a href="name.html?%(names2)s">Player Names &amp; Teams</a></p>
+<p>To join this game, run one of the clients with the address
+<code>%(host)s:%(gameport)d</code>:</p>
+<ul>
+ <li><code>bubbros-client %(host)s:%(gameport)d</code> (the Rust client)</li>
+ <li><code>python3 display/Client.py %(host)s:%(gameport)d</code> (the Python client)</li>
+ <li><code>java pclient %(host)s:%(gameport)d %(httpport)s</code> (the Java client, in the <code>java</code> folder)</li>
+</ul>
 </body>
 </html>
 '''
@@ -83,15 +87,12 @@ def indexloader(**options):
     if gamesrv.game is None:
         indexdata = EMPTY_PAGE
     else:
-        names = list(playernames(options).items())
+        httpport = gamesrv.displaysockport(gamesrv.findsocket('HTTP'))
         indexdata = INDEX_PAGE % {
-            'title':    gamesrv.game.FnDesc,
-            'width':    gamesrv.game.width,
-            'height':   gamesrv.game.height,
+            'title':    httpserver.htmlquote(gamesrv.game.FnDesc),
+            'host':     httpserver.htmlquote(gamesrv.HOSTNAME),
             'gameport': gamesrv.game.address[1],
-            'names1':   NAME_SEP1.join([NAME_LINE1 % (k, httpserver.htmlquote(v))
-                                        for k, v in names]),
-            'names2':   httpserver.htmlquote(urlencode(names)),
+            'httpport': httpserver.htmlquote(str(httpport)),
             }
     return StringIO(indexdata), 'text/html'
 

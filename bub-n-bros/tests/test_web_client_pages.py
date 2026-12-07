@@ -168,13 +168,26 @@ class JavaApplet(SavedPages):
         gamesrv.game = types.SimpleNamespace(FnDesc='Bub & Bob', width=1,
                                              height=1, address=('', 1))
         name = '"><script>x</script>'
-        for loader in (javaserver.indexloader, javaserver.nameloader):
-            f, ctype = loader(player0=[name], player1=['a b&c'])
-            page = ''.join(iter(f.read, ''))
-            self.assertNotIn('<script>', page)
-            self.assertIn('value="&quot;&gt;&lt;script&gt;', page)
-        f, ctype = javaserver.indexloader(player1=['a b&c'])
-        self.assertIn('name.html?player1=a+b%26c"', f.read())
+        f, ctype = javaserver.nameloader(player0=[name], player1=['a b&c'])
+        page = ''.join(iter(f.read, ''))
+        self.assertNotIn('<script>', page)
+        self.assertIn('value="&quot;&gt;&lt;script&gt;', page)
+
+    def test_index_page_tells_how_to_join(self):
+        # browsers no longer run applets: no <applet>, but the commands
+        # that join the game, with the game's name quoted
+        import gamesrv, types
+        javaserver = self.load_javaserver()
+        saved = gamesrv.game
+        self.addCleanup(setattr, gamesrv, 'game', saved)
+        gamesrv.game = types.SimpleNamespace(FnDesc='Bub <&> Bob', width=1,
+                                             height=1, address=('', 4321))
+        f, ctype = javaserver.indexloader()
+        page = f.read()
+        self.assertNotIn('<applet', page)
+        self.assertIn('Bub &lt;&amp;&gt; Bob', page)
+        self.assertIn('bubbros-client ', page)
+        self.assertIn(':4321', page)
 
 
 class ThreadedPages(unittest.TestCase):

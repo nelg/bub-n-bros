@@ -196,16 +196,9 @@ endgroup()
 
 %(
 soundmodes = self.soundmodeslist()
-java = graphicmodes[0].name == 'java' and graphicmodes[0] in currentmodes
 begingroup('Sound driver', '#800000', '#FFFF00', '#C0C0C0',
-           'lbiob.png', java and 1 or len(soundmodes))
-if java:
-    begingroupitem(1)
-    print('<td><font size=-1>Java Applet always does sounds, but', end=' ')
-    print('background music is not implemented</font></td>')
-    endgroupitem()
-else:
-    modeitems(soundmodes)
+           'lbiob.png', len(soundmodes))
+modeitems(soundmodes)
 endgroup()
 )s
 
@@ -227,10 +220,7 @@ begingroupitem(1)
       ones and let them in through your firewall. <font size=-1>Clients using an
       Internet server list can usually connect even through firewalls.
       Moreover servers can re-route UDP traffic to clients behind firewalls over TCP.
-%(
-if java:
-    print("These settings don't apply to the Java applet.")
-)s    </font></p>
+    </font></p>
 
    <p>Game server port (TCP and UDP): <%(nameval("text", "port_LISTEN", default="", mangling=0))s><br>
       HTTP server port: <%(nameval("text", "port_HTTP", default="", mangling=0))s></p>

@@ -403,17 +403,6 @@ class PageServer:
                 port = int(port)
             except ValueError:
                 raise HTTPRequestError("Bad port number.")
-        if args is None:
-            # redirect to the Java applet
-            try:
-                httpport = int(httpport[0])
-            except (ValueError, IndexError):
-                if port:
-                    raise HTTPRequestError("This server is not running HTTP.")
-                else:
-                    raise HTTPRequestError("Sorry, I cannot connect the Java applet to a server using this field.")
-            return None, 'http://%s:%s/' % (host, httpport)
-
         # now is a good time to generate the color files if we can
         file = os.path.join(LOCALDIR, os.pardir, 'bubbob', 'images',
                             'buildcolors.py')
@@ -525,13 +514,8 @@ class PageServer:
         except AttributeError:
             import display.modes
             self.GraphicModesList = display.modes.graphicmodeslist()
-            if display.modes.RUST_CLIENT_ONLY:
-                return self.GraphicModesList     # no Java applet either
-            javamode = display.modes.GraphicMode(
-                'java', 'Java Applet (for Java browsers)', [])
-            javamode.low_priority = 1
-            javamode.getmodule = lambda : None
-            self.GraphicModesList.insert(0, javamode)
+            # (no "Java applet" mode: browsers no longer run applets; the
+            # Java client runs on its own, see java/pclient.java)
             return self.GraphicModesList
 
     def soundmodeslist(self):
@@ -561,8 +545,6 @@ class PageServer:
 
     def buildclientoptions(self):
         dpy, snd = self.localmodes()
-        if dpy.getmodule() is None:
-            return None  # redirect to the Java applet
         if dpy is None or snd is None:
             raise HTTPRequestError("No installed graphics or sounds drivers. See the settings page.")
         options = self.localoptions
