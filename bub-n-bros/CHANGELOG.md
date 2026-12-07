@@ -2,37 +2,6 @@
 
 ## Unreleased
 
-### Fixed
-
-- The clock (Time Machine) bonuses are back.  Instead of copying the
-  running generators (the Python 2 `statesaver` extension), the game
-  keeps a checkpoint of each board when play starts and the players'
-  inputs, and goes back in time by replaying them (`bubbob/timeline.py`,
-  tested in `tests/test_timeline.py`).  From alexmyczko/bubbros.
-
-### Added
-
-- The native Windows display and sound driver (`display/windows/wingame.c`,
-  built with `python setup.py build_ext -i` in `display/`) is ported to
-  Python 3: resizable and scaled window, full screen, slightly
-  transparent bubbles and game controllers.  Downloaded sounds also open
-  on Windows with pygame, and the web launcher no longer leaves a console
-  window open.  From alexmyczko/bubbros; a GitHub workflow
-  (windows-driver) builds it.
-
-- pygame client: game controllers (gamepads).  Their buttons, sticks and
-  D-pads are chosen like keys when you pick your keys; controllers can be
-  plugged in during the game; `--controller=no` (or the Options page)
-  turns them off.  From alexmyczko/bubbros.
-
-### Fixed
-
-- X11 display (`xshm`): no crash when the X display cannot be opened
-  (a message instead); falls back to plain drawing when shared memory
-  cannot be attached (over `ssh -X`, or in a container); a 64-bit buffer
-  overflow when drawing on 32-bit-per-pixel screens; image sizes checked.
-  From alexmyczko/bubbros.
-
 ### Network
 
 - Protocol 4, from alexmyczko/bubbros: the server sends each client a
@@ -75,9 +44,37 @@
 
 ### Added
 
+- The native Windows display and sound driver (`display/windows/wingame.c`,
+  built with `python setup.py build_ext -i` in `display/`) is ported to
+  Python 3: resizable and scaled window, full screen, slightly
+  transparent bubbles and game controllers.  Downloaded sounds also open
+  on Windows with pygame, and the web launcher no longer leaves a console
+  window open.  From alexmyczko/bubbros; a GitHub workflow
+  (windows-driver) builds it.
+- pygame client: game controllers (gamepads).  Their buttons, sticks and
+  D-pads are chosen like keys when you pick your keys; controllers can be
+  plugged in during the game; `--controller=no` (or the Options page)
+  turns them off.  From alexmyczko/bubbros.
 - The Java client (`java/pclient.java`), once a web applet, runs on its
   own: `java pclient host:port [httpport] [name]`, with sound.  The
   prebuilt classes are rebuilt for Java 11.  From alexmyczko/bubbros.
+
+### Fixed
+
+- The `linux` sound driver (OSS, `/dev/dsp`, or `$AUDIODEV`) works on
+  Python 3 again: it talks to the device itself instead of through
+  `linuxaudiodev`.  It still needs `audioop` (`pip install audioop-lts`
+  on Python 3.13 and later).  From alexmyczko/bubbros.
+- The clock (Time Machine) bonuses are back.  Instead of copying the
+  running generators (the Python 2 `statesaver` extension), the game
+  keeps a checkpoint of each board when play starts and the players'
+  inputs, and goes back in time by replaying them (`bubbob/timeline.py`,
+  tested in `tests/test_timeline.py`).  From alexmyczko/bubbros.
+- X11 display (`xshm`): no crash when the X display cannot be opened
+  (a message instead); falls back to plain drawing when shared memory
+  cannot be attached (over `ssh -X`, or in a container); a 64-bit buffer
+  overflow when drawing on 32-bit-per-pixel screens; image sizes checked.
+  From alexmyczko/bubbros.
 
 ## 2.5.0 (2026-12-02)
 
