@@ -59,6 +59,9 @@ class PageServer:
         data = self.loadoptionfile()
         self.globaloptions = Options(data.get('*', {}))
         self.localoptions  = Options(data.get(self.localhost, {}))
+        # bb.py --port NAME=#: these win over the saved options
+        import msgstruct
+        self.cmdlineports = dict(msgstruct.PORTS)
         self.reloadports()
         #self.inetserverlist = None
         #self.inetservers = {}
@@ -197,14 +200,12 @@ class PageServer:
         for key, value in list(self.localoptions.dict().items()):
             if key.startswith('port_'):
                 key = key[5:]
-                if key == 'CLIENT' and type(value) == str and ':' in value:
-                    udphostname, value = value.split(':')
-                    msgstruct.PORTS['sendudpto'] = udphostname
                 try:
                     value = int(value)
                 except:
                     continue
                 msgstruct.PORTS[key] = value
+        msgstruct.PORTS.update(self.cmdlineports)
 
     def startgame(self):
         self.reloadports()
@@ -301,8 +302,10 @@ class PageServer:
     def indexloader(self, headers, cheat=[], **options):
         if cheat:
             import builtins
-            for c in cheat:
-                getattr(builtins, '__cheat')(c)
+            fn = getattr(builtins, '__cheat', None)
+            if fn is not None:
+                for c in cheat:
+                    fn(c)
         else:
             self.localservers = None
         return self.mainpage(headers, juststarted=('juststarted' in options))
