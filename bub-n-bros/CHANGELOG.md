@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- pygame client: game controllers (gamepads).  Their buttons, sticks and
+  D-pads are chosen like keys when you pick your keys; controllers can be
+  plugged in during the game; `--controller=no` (or the Options page)
+  turns them off.  From alexmyczko/bubbros.
+
 ### Fixed
 
 - X11 display (`xshm`): no crash when the X display cannot be opened
