@@ -6,62 +6,68 @@ sys.path.insert(0, os.path.dirname(LOCALDIR))
 from common.msgstruct import *
 from socket import error
 
-MMSG_INFO     = 'I'
-MMSG_START    = '+'
-MMSG_STOP     = '-'
-MMSG_LIST     = 'L'
-MMSG_ROUTE    = 'R'
-MMSG_TRACEBACK= 'T'
-MMSG_UDP_ADDR = 'U'
+MMSG_INFO     = b'I'
+MMSG_START    = b'+'
+MMSG_STOP     = b'-'
+MMSG_LIST     = b'L'
+MMSG_ROUTE    = b'R'
+MMSG_TRACEBACK= b'T'
+MMSG_UDP_ADDR = b'U'
+MMSG_PUNCH    = b'P'    # serverkey, pattern, secret: introduce me (UDP)
 
-RMSG_WAKEUP   = 'w'
-RMSG_PING     = 'p'
-RMSG_PONG     = 'o'
-RMSG_SYNC     = 'y'
-RMSG_CONNECT  = 'c'
-RMSG_LIST     = 'l'
-RMSG_UDP_ADDR = 'u'
-RMSG_UDP_CONN = 'd'
-RMSG_NO_HOST  = '?'
+RMSG_WAKEUP   = b'w'
+RMSG_PING     = b'p'
+RMSG_PONG     = b'o'
+RMSG_SYNC     = b'y'
+RMSG_CONNECT  = b'c'
+RMSG_LIST     = b'l'
+RMSG_UDP_ADDR = b'u'
+RMSG_UDP_CONN = b'd'
+RMSG_NO_HOST  = b'?'
+RMSG_PUNCH_PROBE = b'q' # nonce, udpport: send nonce to this UDP port
+RMSG_PUNCH    = b'h'    # to the server: client key, host, port, secret
+                        # to the client: server key, host, port (or
+                        # nothing: no introduction)
 
 
-# The meta-server protocol is handled as text: all byte string fields of
-# incoming messages are turned into str with tostr(), which round-trips
-# exactly with the encoding done by message().
+# A dict travels as one '#' message per item.  Keys are text; values are
+# ints, text or binary data (e.g. a PNG icon).  Text is sent as UTF-8.
+# The receiver cannot tell text from binary, so decodedict() returns str
+# keys and leaves the values as bytes: the reader decodes what it shows.
 
-def textmessage(msg):
-    if msg is None:
-        return None
-    return tuple([tostr(v) for v in msg])
+def _tobytes(value):
+    if isinstance(value, str):
+        return value.encode('utf-8')
+    return value
 
 def encodedict(dict):
     data = []
     for key, value in list(dict.items()):
-        data.append(message('#', key, value))
+        data.append(message(b'#', _tobytes(key), _tobytes(value)))
     return b''.join(data)
 
 def encodelist(list):
-    return message('[', *list)
+    return message(b'[', *[_tobytes(x) for x in list])
 
 def decodedict(buffer):
-    if isinstance(buffer, str):
-        buffer = buffer.encode('utf-8', 'surrogateescape')
     result = {}
     while 1:
         msg, buffer = decodemessage(buffer)
-        msg = textmessage(msg)
-        if msg is None or len(msg) < 3 or msg[0] != '#':
+        if msg is None or len(msg) < 3 or msg[0] != b'#':
             break
-        result[msg[1]] = msg[2]
+        result[msg[1].decode('utf-8', 'replace')] = msg[2]
     return result
 
 def decodelist(buffer):
-    if isinstance(buffer, str):
-        buffer = buffer.encode('utf-8', 'surrogateescape')
     msg, buffer = decodemessage(buffer)
-    msg = textmessage(msg)
-    assert msg[0] == '['
+    assert msg[0] == b'['
     return list(msg[1:])
+
+def totext(value):
+    """Show a value from decodedict() as text."""
+    if isinstance(value, bytes):
+        return value.decode('utf-8', 'replace')
+    return str(value)
 
 
 class MessageSocket:
@@ -83,7 +89,6 @@ class MessageSocket:
             msg, self.buffer = decodemessage(self.buffer)
             if msg is None:
                 break
-            msg = textmessage(msg)
             if msg[0] not in self.MESSAGES:
                 print('unknown message %r' % (msg[0],), file=sys.stderr)
             else:

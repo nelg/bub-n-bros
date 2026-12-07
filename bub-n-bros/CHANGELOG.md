@@ -2,11 +2,79 @@
 
 ## Unreleased
 
+### Network
+
+- Protocol 4, from alexmyczko/bubbros: the server sends each client a
+  UDP token (`MSG_UDP_TOKEN`); the client sends it back from its UDP
+  port, and the server sends the frames to the address that datagram
+  came from, out of its game port.  Games now work through home routers
+  (NAT) without opening ports for the clients.  The game's sockets go
+  through a transport layer (`common/transport.py`), the meta-server can
+  set up UDP connections through the game port, the HTTP server runs in
+  threads of its own, and the client falls back to TCP when the frames
+  cannot come over UDP.  The Python and Rust clients speak protocol 4,
+  and still play with older servers; older clients still play with this
+  server.
+
+### Security
+
+- The client trusts game servers less, now that anyone can list a game
+  on the public server list: file names from a server must stay inside
+  the game's data, and the sizes of images, files and compressed data are
+  limited.  A bad message from a client disconnects only that client.
+- The web launcher's control page answers only this computer (also
+  against DNS rebinding), checks what each request asks for, reads its
+  settings as data (never as code), and uses an unguessable key in its
+  URLs; the pages for other players (the Java client's files, the
+  meta-server's list) stay public.  The cheat page needs
+  `BUBBROS_CHEATS=1`.  Error pages no longer show Python tracebacks (they
+  go to the log); idle connections time out.
+- From alexmyczko/bubbros, with their tests (`tests/`).
+
+### Changed
+
+- Internet games work again: the meta-server (the list of Internet games)
+  is now `bubble.aiei.ch`, run by Alex Myczko, instead of the long gone
+  `ctpug.org.za`.  It can be changed on the Options page (Network
+  options), or with `BUBBROS_METASERVER=host[:port[:httpport]]` (empty
+  for none); the main page says when the list is unset or unreachable,
+  and whether your game is listed.  `metaserver/metaserver.py` runs a
+  list of your own (with `metaserver/bubbros-metaserver.service` for
+  systemd), and drops misbehaving peers.  From alexmyczko/bubbros.
+
 ### Added
 
+- The native Windows display and sound driver (`display/windows/wingame.c`,
+  built with `python setup.py build_ext -i` in `display/`) is ported to
+  Python 3: resizable and scaled window, full screen, slightly
+  transparent bubbles and game controllers.  Downloaded sounds also open
+  on Windows with pygame, and the web launcher no longer leaves a console
+  window open.  From alexmyczko/bubbros; a GitHub workflow
+  (windows-driver) builds it.
+- pygame client: game controllers (gamepads).  Their buttons, sticks and
+  D-pads are chosen like keys when you pick your keys; controllers can be
+  plugged in during the game; `--controller=no` (or the Options page)
+  turns them off.  From alexmyczko/bubbros.
 - The Java client (`java/pclient.java`), once a web applet, runs on its
   own: `java pclient host:port [httpport] [name]`, with sound.  The
   prebuilt classes are rebuilt for Java 11.  From alexmyczko/bubbros.
+
+### Fixed
+
+- The `linux` sound driver (OSS, `/dev/dsp`, or `$AUDIODEV`) works on
+  Python 3 again: it talks to the device itself instead of through
+  `linuxaudiodev`.  It still needs `audioop` (`pip install audioop-lts`
+  on Python 3.13 and later).  From alexmyczko/bubbros.
+- The clock (Time Machine) bonuses are back.  Instead of copying the
+  running generators (the Python 2 `statesaver` extension), the game
+  keeps a checkpoint of each board when play starts and the players'
+  inputs, and goes back in time by replaying them (`bubbob/timeline.py`,
+  tested in `tests/test_timeline.py`).  From alexmyczko/bubbros.
+- X11 display (`xshm`): no crash when the X display cannot be opened
+  (a message instead); falls back to plain drawing when shared memory
+  cannot be attached (over `ssh -X`, or in a container); a 64-bit buffer
+  overflow when drawing on 32-bit-per-pixel screens; image sizes checked.
+  From alexmyczko/bubbros.
 
 ## 2.5.0 (2026-12-02)
 

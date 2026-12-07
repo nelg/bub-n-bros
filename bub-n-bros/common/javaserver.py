@@ -1,4 +1,5 @@
 import sys, os
+from urllib.parse import urlencode
 from io import StringIO, BytesIO
 try:
     from . import httpserver
@@ -18,23 +19,25 @@ EMPTY_PAGE = '''<html>
 </html>
 '''
 
+# Browsers no longer run Java applets, so the page tells how to join with
+# one of the clients instead.  The Java client (java/pclient.java) runs
+# on its own now, and still fetches its sounds from this web server.
 INDEX_PAGE = '''<html>
 <head><title>%(title)s</title></head>
 <body><h1>%(title)s</h1>
- <applet code=pclient.class width=%(width)s height=%(height)s>
-  <param name="gameport" value="%(gameport)d">
-  %(names1)s
- </applet>
-<br>
-<p align="center"><a href="name.html?%(names2)s">Player Names &amp; Teams</a></p>
+<p>To join this game, run one of the clients with the address
+<code>%(host)s:%(gameport)d</code>:</p>
+<ul>
+ <li><code>bubbros-client %(host)s:%(gameport)d</code> (the Rust client)</li>
+ <li><code>python3 display/Client.py %(host)s:%(gameport)d</code> (the Python client)</li>
+ <li><code>java pclient %(host)s:%(gameport)d %(httpport)s</code> (the Java client, in the <code>java</code> folder)</li>
+</ul>
 </body>
 </html>
 '''
 
 NAME_LINE1 = '<param name="%s" value="%s">'
 NAME_SEP1  = '\n'
-NAME_LINE2 = '%s=%s'
-NAME_SEP2  = '&'
 
 def playernames(options):
     NUM_PLAYERS = len(PLAYERNAMES)
@@ -69,8 +72,14 @@ def playernames(options):
 
 def indexloader(**options):
     if 'cheat' in options:
-        for opt in options.pop('cheat'):
-            __cheat(opt)
+        cheats = options.pop('cheat')
+        # a developer's tool: off unless asked for when starting the game
+        if os.environ.get('BUBBROS_CHEATS') == '1':
+            import builtins
+            fn = getattr(builtins, '__cheat', None)
+            if fn is not None:
+                for opt in cheats:
+                    fn(opt)
     try:
         from . import gamesrv
     except ImportError:
@@ -78,14 +87,12 @@ def indexloader(**options):
     if gamesrv.game is None:
         indexdata = EMPTY_PAGE
     else:
-        names = list(playernames(options).items())
+        httpport = gamesrv.displaysockport(gamesrv.findsocket('HTTP'))
         indexdata = INDEX_PAGE % {
-            'title':    gamesrv.game.FnDesc,
-            'width':    gamesrv.game.width,
-            'height':   gamesrv.game.height,
+            'title':    httpserver.htmlquote(gamesrv.game.FnDesc),
+            'host':     httpserver.htmlquote(gamesrv.HOSTNAME),
             'gameport': gamesrv.game.address[1],
-            'names1':   NAME_SEP1.join([NAME_LINE1 % kv for kv in names]),
-            'names2':   NAME_SEP2.join([NAME_LINE2 % kv for kv in names]),
+            'httpport': httpserver.htmlquote(str(httpport)),
             }
     return StringIO(indexdata), 'text/html'
 
@@ -158,6 +165,8 @@ def sampleloader(code=[], **options):
 
 
 def setup():
+    # The applet and its pages are public: served to the other computers
+    # too (see httpserver.register()).
     dir = os.path.abspath(os.path.join(os.path.dirname(__file__),
                                        os.pardir,
                                        'java'))
@@ -167,21 +176,23 @@ def setup():
     # register all '.class' files
     for name in os.listdir(dir):
         if name.endswith('.class'):
-            httpserver.register(name, httpserver.fileloader(os.path.join(dir, name)))
+            httpserver.register(name,
+                                httpserver.fileloader(os.path.join(dir, name)),
+                                public=True)
 
     # register a '', an 'index.html', and a 'name.html' file
-    httpserver.register('', indexloader)
-    httpserver.register('index.html', indexloader)
-    httpserver.register('name.html',  nameloader)
+    httpserver.register('', indexloader, public=True)
+    httpserver.register('index.html', indexloader, public=True)
+    httpserver.register('name.html',  nameloader, public=True)
 
     # 'name.html' has a few images, list the .png files in DATADIR
     for fn in os.listdir(DATADIR):
         fn = fn.lower()
         if fn.endswith('.png'):
             httpserver.register(fn, httpserver.fileloader(
-                os.path.join(DATADIR, fn)))
+                os.path.join(DATADIR, fn)), public=True)
 
     # register the sample loader
-    httpserver.register('sample.wav', sampleloader)
+    httpserver.register('sample.wav', sampleloader, public=True)
 
 setup()

@@ -1,4 +1,4 @@
-import os, sys, random
+import os, sys, random, secrets, re, ast
 from io import StringIO
 import socket, time
 
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(LOCALDIR, os.pardir,'common')))
 import gamesrv, httpserver, hostchooser
 from py2sort import py2key
 from metaserver import metaclient
-from httpserver import HTTPRequestError
+from httpserver import HTTPRequestError, htmlquote
 
 
 class Options:
@@ -38,6 +38,9 @@ class Options:
             raise AttributeError(attr)
 
 
+HOST_RE = re.compile(r'[A-Za-z0-9.-]+$|\[[0-9A-Fa-f:.]+\]$')
+
+
 class PageServer:
     # the launcher settings, kept in the home folder so that an installed
     # (read-only) copy of the game works too; OLDCONFIGFILE is where
@@ -48,13 +51,17 @@ class PageServer:
 
     def __init__(self, Game):
         self.Game = Game
-        self.seed = hex(random.randrange(0x1000, 0x10000))
+        # in every URL of the control page: not guessable
+        self.seed = '0x' + secrets.token_hex(8)
         #self.unique_actions = {}
         self.localhost = gamesrv.HOSTNAME
         self.filename = self.CONFIGFILE
         data = self.loadoptionfile()
         self.globaloptions = Options(data.get('*', {}))
         self.localoptions  = Options(data.get(self.localhost, {}))
+        # bb.py --port NAME=#: these win over the saved options
+        import msgstruct
+        self.cmdlineports = dict(msgstruct.PORTS)
         self.reloadports()
         #self.inetserverlist = None
         #self.inetservers = {}
@@ -70,6 +77,7 @@ class PageServer:
         httpserver.register(prefix+'run.html',     self.runloader)
         httpserver.register(prefix+'stop.html',    self.stoploader)
         httpserver.register(prefix+'join.html',    self.joinloader)
+        httpserver.register(prefix+'meta.html',    self.metaloader)
         #httpserver.register(prefix+'register.html',self.registerloader)
         httpserver.register(prefix+'options.html', self.optionsloader)
         httpserver.register(prefix+'name.html',    self.nameloader)
@@ -159,14 +167,21 @@ class PageServer:
 
     def loadoptionfile(self):
         data = None
-        for filename in (self.filename, self.OLDCONFIGFILE):
+        for filename in (self.filename, getattr(self, 'OLDCONFIGFILE', None)):
+            if filename is None:
+                continue
             try:
                 with open(filename, 'r') as f:
                     data = f.read().strip()
                 break
             except IOError:
                 pass
-        return eval(data or '{}', {}, {})
+        try:
+            return ast.literal_eval(data or '{}')
+        except (ValueError, SyntaxError):
+            print('! Ignoring the config file, which is not valid',
+                  file=sys.stderr)
+            return {}
 
     def saveoptions(self):
         data = self.loadoptionfile()
@@ -185,18 +200,20 @@ class PageServer:
         for key, value in list(self.localoptions.dict().items()):
             if key.startswith('port_'):
                 key = key[5:]
-                if key == 'CLIENT' and type(value) == str and ':' in value:
-                    udphostname, value = value.split(':')
-                    msgstruct.PORTS['sendudpto'] = udphostname
                 try:
                     value = int(value)
                 except:
                     continue
                 msgstruct.PORTS[key] = value
+        msgstruct.PORTS.update(self.cmdlineports)
 
     def startgame(self):
         self.reloadports()
         options = self.globaloptions
+        # only a level file of the game: a .py level file is executed
+        if options.file not in [path for name, path
+                                in self.Game.FnListBoards()]:
+            raise HTTPRequestError("Unknown level file.")
         kwds = {}
         if options.beginboard is not None:
             kwds['beginboard'] = int(options.beginboard)
@@ -218,11 +235,57 @@ class PageServer:
 
     ### loaders ###
 
-    def metaserverpage(self, headers):
-        metaserver_url = metaclient.METASERVER_URL
+    def metaserverpage(self, headers, addr=None):
+        addr = addr or metaclient.address()
         myhost = my_host(headers)
         joinurl = quote_plus('%s/%s' % (myhost, self.seed))
-        return metaserver_url + '?join=%s&time=%s' % (joinurl, time.time())
+        return metaclient.list_url(addr) + '?join=%s&time=%s' % (joinurl,
+                                                                 time.time())
+
+    def metaserverbox(self):
+        """The 'Internet games' box of the main page.  No network access:
+        the meta-server is only contacted when the player clicks."""
+        addr = metaclient.address()
+        if addr is None:
+            return ('<p>No Internet server list is set. You can still join a '
+                    'game by its address, above.</p>'
+                    '<p><font size=-1>To use a server list, enter its address '
+                    'in the <a href="options.html">Options</a> (Network '
+                    'options), or set %s.</font></p>' % metaclient.ENVIRON_VAR)
+        return ('<p><a href="meta.html?time=%s">Go to the Internet servers '
+                'page</a> (%s:%d)</p>'
+                '<p><font size=-1>Don\'t forget to <a href="name.html">give a '
+                'name</a> to your dragons before you join a server!</font></p>'
+                % (time.time(), addr[0], addr[1]))
+
+    def metastatusline(self):
+        """Whether the running game is on the Internet server list."""
+        status = getattr(gamesrv.game, 'metastatus', None)
+        addr = metaclient.address()
+        where = addr and '%s:%d' % addr[:2] or ''
+        return {
+            'listed': '<p>Listed on the Internet server list %s.</p>' % where,
+            'unreachable': '<p>Not listed: cannot reach the Internet server '
+                           'list %s.</p>' % where,
+            'unset': '<p>Not listed: no Internet server list is set.</p>',
+            }.get(status, '')
+
+    def metaloader(self, headers, **options):
+        addr = metaclient.address()
+        if addr is None:
+            text = 'No Internet server list is set.'
+        else:
+            reason = metaclient.reachable(addr)
+            if reason is None:
+                return None, self.metaserverpage(headers, addr)
+            text = ('Cannot reach the Internet server list at %s:%d: %s.'
+                    % (addr[0], addr[1], htmlquote(reason)))
+        return StringIO(
+            '<html><head><title>Internet games</title></head><body>'
+            '<p>%s</p><p>Check its address in the <a href="options.html">'
+            'Options</a> (Network options), or join a game by its address '
+            'on the <a href="index.html">main page</a>.</p></body></html>'
+            % text), 'text/html'
 
     def mainpage(self, headers, juststarted=0, justconnected=0):
         running = my_server()
@@ -239,14 +302,16 @@ class PageServer:
     def indexloader(self, headers, cheat=[], **options):
         if cheat:
             import builtins
-            for c in cheat:
-                getattr(builtins, '__cheat')(c)
+            fn = getattr(builtins, '__cheat', None)
+            if fn is not None:
+                for c in cheat:
+                    fn(c)
         else:
             self.localservers = None
         return self.mainpage(headers, juststarted=('juststarted' in options))
 
     def controlcenterloader(self, headers, **options):
-        host = headers['remote host']
+        host = headers['X-Remote-Host']
         host = socket.gethostbyname(host)
         if host != '127.0.0.1':
             raise HTTPRequestError("Access denied")
@@ -320,26 +385,24 @@ class PageServer:
     def joinloader(self, headers, host=[], port=[], httpport=[],
                    m=[], **options):
         args = self.buildclientoptions()
-        assert len(host) == 1
+        if len(host) != 1:
+            raise HTTPRequestError("Which server?")
         host = host[0]
         if len(port) == 1:
             port = port[0]
         else:
             try:
                 host, port = host.split(':')
-            except:
+            except ValueError:
                 port = None
-        if args is None:
-            # redirect to the Java applet
+        # they become arguments of Client.py
+        if not HOST_RE.match(host):
+            raise HTTPRequestError("Bad server name.")
+        if port:
             try:
-                httpport = int(httpport[0])
-            except (ValueError, IndexError):
-                if port:
-                    raise HTTPRequestError("This server is not running HTTP.")
-                else:
-                    raise HTTPRequestError("Sorry, I cannot connect the Java applet to a server using this field.")
-            return None, 'http://%s:%s/' % (host, httpport)
-
+                port = int(port)
+            except ValueError:
+                raise HTTPRequestError("Bad port number.")
         # now is a good time to generate the color files if we can
         file = os.path.join(LOCALDIR, os.pardir, 'bubbob', 'images',
                             'buildcolors.py')
@@ -373,7 +436,7 @@ class PageServer:
         script = no_quote_worries(script)
         if m:
             args.insert(0, '-m')
-        args = [script, '--single-instance'] + args + [address]
+        args = [script, '--single-instance'] + args + ['--', address]
         schedule_launch(args)
         if m:
             time.sleep(0.5)
@@ -401,6 +464,7 @@ class PageServer:
         locals = {
             'self'   : self,
             'options': self.localoptions,
+            'DEFAULT_METASERVER': metaclient.DEFAULT_ADDRESS,
             }
         return httpserver.load(os.path.join(LOCALDIR, 'data', 'options.html'),
                                'text/html', locals=locals)
@@ -450,13 +514,8 @@ class PageServer:
         except AttributeError:
             import display.modes
             self.GraphicModesList = display.modes.graphicmodeslist()
-            if display.modes.RUST_CLIENT_ONLY:
-                return self.GraphicModesList     # no Java applet either
-            javamode = display.modes.GraphicMode(
-                'java', 'Java Applet (for Java browsers)', [])
-            javamode.low_priority = 1
-            javamode.getmodule = lambda : None
-            self.GraphicModesList.insert(0, javamode)
+            # (no "Java applet" mode: browsers no longer run applets; the
+            # Java client runs on its own, see java/pclient.java)
             return self.GraphicModesList
 
     def soundmodeslist(self):
@@ -486,8 +545,6 @@ class PageServer:
 
     def buildclientoptions(self):
         dpy, snd = self.localmodes()
-        if dpy.getmodule() is None:
-            return None  # redirect to the Java applet
         if dpy is None or snd is None:
             raise HTTPRequestError("No installed graphics or sounds drivers. See the settings page.")
         options = self.localoptions
@@ -504,7 +561,10 @@ class PageServer:
             result.append(optname + '=' + mode.name)
             uid = mode.unique_id() + '_'
             for key, value in list(options.dict().items()):
-                if key.startswith(uid):
+                # only the options this driver has (zoom, shm...): the
+                # saved options come from forms, and a key like "cfg"
+                # would become another option of Client.py
+                if key.startswith(uid) and key[len(uid):] in mode.options:
                     result.append('--%s=%s' % (key[len(uid):], value))
         return result
 
@@ -612,24 +672,29 @@ def main(Game, save_url_to=None, quiet=0):
             print("Logging to", f.filename)
             sys.stdout = sys.stderr = f
     if save_url_to:
-        data = srv.indexurl + '\n'
+        # the URL, and where this copy of the game is (BubBob.py says so
+        # when it reuses this server)
+        data = (srv.indexurl + '\n' +
+                os.path.abspath(os.path.join(LOCALDIR, os.pardir)) +
+                '\n').encode('utf-8')
         def try_to_unlink(fn):
             try:
                 os.unlink(fn)
-            except:
+            except OSError:
                 pass
         import atexit
         atexit.register(try_to_unlink, save_url_to)
+        # a new file of ours: not through a link someone else put there
+        try_to_unlink(save_url_to)
         try:
-            fno = os.open(save_url_to, os.O_CREAT | os.O_TRUNC | os.O_WRONLY,
-                          0o600)
-            if os.write(fno, data.encode('utf-8')) != len(data):
-                raise OSError
-            os.close(fno)
-        except:
-            f = open(save_url_to, 'w')
-            f.write(data)
-            f.close()
+            fno = os.open(save_url_to, os.O_CREAT | os.O_EXCL | os.O_WRONLY |
+                          getattr(os, 'O_NOFOLLOW', 0), 0o600)
+            try:
+                os.write(fno, data)
+            finally:
+                os.close(fno)
+        except OSError as e:
+            print('cannot write %s: %s' % (save_url_to, e), file=sys.stderr)
     #if webbrowser:
     #    srv.launchbrowser()
 
