@@ -1,8 +1,8 @@
-import sys, io, os
+import sys, os
 try:
-    from . import wavboost, caching, sdlaudio
+    from . import sdlaudio
 except ImportError:
-    import wavboost, caching, sdlaudio
+    import sdlaudio
 # the game's name in the sound settings: SDL reads it once, when its
 # audio starts, so set it now (see sdlaudio.py)
 sdlaudio.setup()
@@ -52,12 +52,7 @@ class Sound:
                 pass
 
     def sound(self, f):
-        # the game's sounds are recorded quietly: play a louder copy
-        try:
-            data = wavboost.boost_wav(f.read())
-            return pygame.mixer.Sound(file=io.BytesIO(data))
-        except Exception:
-            return pygame.mixer.Sound(f.freezefilename())
+        return pygame.mixer.Sound(f.freezefilename())
 
     def flop(self):
         # the events are not processed if pygame is not also the display,
