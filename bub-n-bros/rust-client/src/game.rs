@@ -2,7 +2,7 @@
 //! player keys.  This is a port of display/pclient.py.
 
 use crate::audio::{self, Audio};
-use crate::files::DataStore;
+use crate::files::{valid_range, DataStore};
 use crate::proto::*;
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress};
 use macroquad::prelude::*;
@@ -614,25 +614,30 @@ impl Game {
             MSG_PATCH_FILE => {
                 if let (Some(fid), Some(pos), Some(data)) = (int(0), int(1), v.get(2).and_then(|x| x.bytes())) {
                     let n = int(3).unwrap_or(data.len() as i64) as usize;
-                    self.data.patch(fid, pos as usize, data.to_vec(), n);
+                    if valid_range(pos, data.len() as i64) {
+                        self.data.patch(fid, pos as usize, data.to_vec(), n);
+                    }
                 }
             }
             MSG_ZPATCH_FILE => {
                 if let (Some(fid), Some(pos), Some(z)) = (int(0), int(1), v.get(2).and_then(|x| x.bytes())) {
                     if let Some(data) = inflate(z) {
-                        self.data.patch(fid, pos as usize, data, z.len());
+                        if valid_range(pos, data.len() as i64) {
+                            self.data.patch(fid, pos as usize, data, z.len());
+                        }
                     }
                 }
             }
             MSG_MD5_FILE => {
-                if v.len() >= 5 {
-                    let fid = int(0).unwrap();
-                    let filename = v[1].text();
-                    let (pos, len) = (int(2).unwrap() as usize, int(3).unwrap() as usize);
-                    let sum = v[4].bytes().unwrap_or(&[]).to_vec();
-                    if self.data.md5_file(fid, &filename, pos, len, &sum) {
-                        self.send(message(CMSG_DATA_REQUEST,
-                                          &[fid.into(), (pos as i64).into(), (len as i64).into()]));
+                if let (Some(fid), Some(name), Some(pos), Some(len), Some(sum)) =
+                    (int(0), v.get(1), int(2), int(3), v.get(4))
+                {
+                    let filename = name.text();
+                    let sum = sum.bytes().unwrap_or(&[]).to_vec();
+                    if valid_range(pos, len)
+                        && self.data.md5_file(fid, &filename, pos as usize, len as usize, &sum)
+                    {
+                        self.send(message(CMSG_DATA_REQUEST, &[fid.into(), pos.into(), len.into()]));
                     }
                 }
             }
