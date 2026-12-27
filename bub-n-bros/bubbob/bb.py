@@ -51,6 +51,7 @@ class BubBobGame(gamesrv.Game):
         self.autoreset  = autoreset
         self.metaserver = metaserver
         self.f_monsters = monsters
+        self.metastatus = None     # 'listed', 'unreachable' or 'unset'
         self.updatemetaserver()
         levelsname, ext = os.path.splitext(os.path.basename(levelfile))
         self.FnDesc     = BubBobGame.FnDesc + ' ' + levelsname
@@ -180,7 +181,15 @@ class BubBobGame(gamesrv.Game):
         if self.metaserver and (self.autoreset or self.End != 'gameover'):
             setuppath('metaserver')
             import metaclient
-            metaclient.meta_register(self)
+            if metaclient.address() is None:
+                if self.metastatus != 'unset':
+                    print('bb.py: not listed: %s' % metaclient.NOT_SET,
+                          file=sys.stderr)
+                self.metastatus = 'unset'
+            elif metaclient.meta_register(self):
+                self.metastatus = 'listed'
+            else:
+                self.metastatus = 'unreachable'
             print('.')
         else:
             try:
