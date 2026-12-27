@@ -170,13 +170,26 @@ fn decode_ppm(data: &[u8]) -> Option<(u16, u16, &[u8])> {
     Some((w, h, &data[pos..pos + len]))
 }
 
+// The client does not trust game servers: a small message can decompress to
+// an enormous one.  The same limits as in display/caching.py.
+const MAX_INFLATED: usize = 16 * 1024 * 1024; // one message, decompressed
+const MAX_FRAME: usize = 1024 * 1024; // one frame of the game, decompressed
+
+/// Decompress a whole message; None if invalid or larger than MAX_INFLATED.
 fn inflate(data: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    flate2::read::ZlibDecoder::new(data).read_to_end(&mut out).ok()?;
+    flate2::read::ZlibDecoder::new(data)
+        .take(MAX_INFLATED as u64 + 1)
+        .read_to_end(&mut out)
+        .ok()?;
+    if out.len() > MAX_INFLATED {
+        return None;
+    }
     Some(out)
 }
 
-/// Decompress a chunk of a continuous zlib stream (Z_SYNC_FLUSH'ed).
+/// Decompress a chunk of a continuous zlib stream (Z_SYNC_FLUSH'ed);
+/// None (a lost frame) if invalid or larger than MAX_FRAME.
 fn inflate_stream(d: &mut Decompress, data: &[u8]) -> Option<Vec<u8>> {
     let mut out: Vec<u8> = Vec::with_capacity(data.len() * 8 + 4096);
     let mut input = data;
@@ -187,6 +200,9 @@ fn inflate_stream(d: &mut Decompress, data: &[u8]) -> Option<Vec<u8>> {
         let before_in = d.total_in();
         let before_out = d.total_out();
         d.decompress_vec(input, &mut out, FlushDecompress::Sync).ok()?;
+        if out.len() > MAX_FRAME {
+            return None;
+        }
         let consumed = (d.total_in() - before_in) as usize;
         let produced = (d.total_out() - before_out) as usize;
         input = &input[consumed..];
@@ -954,5 +970,46 @@ impl Game {
                                      (clic_id, message(CMSG_KEY, &[clic_id.into(), (*num).into()])));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn deflate(data: &[u8]) -> Vec<u8> {
+        let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::best());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    }
+
+    /// One frame of a continuous stream, like the servers send them.
+    fn frame(c: &mut Compress, data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(data.len() + 1024);
+        c.compress_vec(data, &mut out, FlushCompress::Sync).unwrap();
+        out
+    }
+
+    #[test]
+    fn inflate_has_a_size_limit() {
+        let data = b"abc".repeat(100);
+        assert_eq!(inflate(&deflate(&data)), Some(data));
+        let mut big = vec![0u8; MAX_INFLATED];
+        assert_eq!(inflate(&deflate(&big)).map(|d| d.len()), Some(MAX_INFLATED));
+        big.push(0);
+        assert!(inflate(&deflate(&big)).is_none());
+    }
+
+    #[test]
+    fn frames_have_a_size_limit() {
+        let mut c = Compress::new(Compression::best(), true);
+        let mut d = Decompress::new(true);
+        for data in [vec![b'f'; 1000], vec![b'g'; MAX_FRAME]] {
+            let z = frame(&mut c, &data);
+            assert!(inflate_stream(&mut d, &z) == Some(data));
+        }
+        let z = frame(&mut c, &vec![0u8; MAX_FRAME + 1]);
+        assert!(inflate_stream(&mut d, &z).is_none());
     }
 }
