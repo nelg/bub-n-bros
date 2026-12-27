@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Security
+
+- The client trusts game servers less, now that anyone can list a game
+  on the public server list: file names from a server must stay inside
+  the game's data, and the sizes of images, files and compressed data are
+  limited.  A bad message from a client disconnects only that client.
+- The web launcher's control page answers only this computer (also
+  against DNS rebinding), checks what each request asks for, reads its
+  settings as data (never as code), and uses an unguessable key in its
+  URLs; the pages for other players (the Java client's files, the
+  meta-server's list) stay public.  The cheat page needs
+  `BUBBROS_CHEATS=1`.  Error pages no longer show Python tracebacks (they
+  go to the log); idle connections time out.
+- From alexmyczko/bubbros, with their tests (`tests/`).
+
 ### Changed
 
 - Internet games work again: the meta-server (the list of Internet games)

@@ -1,5 +1,5 @@
 
-import os, hashlib, sys
+import os, zlib, hashlib, sys
 #import common.debug
 
 
@@ -72,6 +72,52 @@ class FileBlock:
             return self.memorydata
 
 
+# What a game server may send.  It names files of its own game data,
+# which the client may already have; it must not be able to make the
+# client look at any other file, since the answer (whether the MD5 of a
+# piece of it matches) lets it guess the contents.
+DATA_DIRS = ('bubbob',)          # game.FnBasePath of the servers
+MAX_FILE_SIZE = 64 * 1024 * 1024 # the largest file of the game is ~11 MB
+MAX_INFLATED = 16 * 1024 * 1024  # one message, decompressed
+
+def data_path(filename):
+    """The components of 'filename' if it is a Unix-style relative path
+    inside DATA_DIRS, else None."""
+    parts = filename.split('/')
+    if parts[0] not in DATA_DIRS:
+        return None
+    for p in parts:
+        if p in ('', '.', '..') or '\\' in p or ':' in p or '\0' in p:
+            return None
+    return parts
+
+def valid_range(position, length):
+    return 0 <= position and 0 <= length and position + length <= MAX_FILE_SIZE
+
+def inflate(data):
+    """zlib.decompress() for data from a server, with a size limit."""
+    d = zlib.decompressobj()
+    result = d.decompress(data, MAX_INFLATED)
+    if d.unconsumed_tail:
+        raise ValueError("compressed data larger than %d bytes" % MAX_INFLATED)
+    return result
+
+
+MAX_FRAME = 1024 * 1024          # one frame of the game, decompressed
+
+def stream_inflater():
+    """Like zlib.decompressobj().decompress, for the frames a server
+    sends as one zlib stream, with a size limit per call.  Too much data
+    raises zlib.error, which the callers handle as a lost frame."""
+    d = zlib.decompressobj()
+    def inflate_frame(data):
+        result = d.decompress(data, MAX_FRAME)
+        if d.unconsumed_tail:
+            raise zlib.error("frame larger than %d bytes" % MAX_FRAME)
+        return result
+    return inflate_frame
+
+
 class Data:
     SafeChars = frozenset(
         ".abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
@@ -109,13 +155,17 @@ class Data:
     def loadfrom(self, filename, position, length, checksum):
         """Try to load data from the given filename, with the given
         expected MD5 checksum.  The filename must be Unix-style, and is
-        looked up both in the directory SOURCEDIR and with a mangled name
-        in the cache directory CACHEDIR."""
-        directname = os.path.join(self.SOURCEDIR, *filename.split('/'))
+        looked up both in the directory SOURCEDIR (only for game data,
+        see data_path()) and with a mangled name in the cache directory
+        CACHEDIR."""
+        parts = data_path(filename)
+        directname = parts and os.path.join(self.SOURCEDIR, *parts)
         mangledname = ''.join([c if c in Data.SafeChars else '_'
                                for c in filename])
         cachename = os.path.join(self.CACHEDIR, mangledname)
         for name, readonly in ((directname, 1), (cachename, 0)):
+            if not name:
+                continue
             try:
                 f = Data.Cache.access(name, position)
                 data = f.read(length)
@@ -187,7 +237,6 @@ class Data:
 
 # ____________________________________________________________
 # Temporary files management
-# from the 'py' lib, mostly written by hpk
 
 def try_remove_dir(udir):
     try:
@@ -200,56 +249,12 @@ def try_remove_dir(udir):
     except:
         pass
 
-def make_numbered_dir(prefix='tmp-bub-n-bros-', rootdir=None, keep=0,
-                      lock_timeout = 172800):   # two days
-    """ return unique directory with a number greater than the current
-        maximum one.  The number is assumed to start directly after prefix.
-        Directories with a number less than (maxnum-keep) will be removed.
-    """
-    import atexit, tempfile
-    if rootdir is None:
-        rootdir = tempfile.gettempdir()
-
-    def parse_num(bn):
-        """ parse the number out of a path (if it matches the prefix) """
-        if bn.startswith(prefix):
-            try:
-                return int(bn[len(prefix):])
-            except ValueError:
-                pass
-
-    # compute the maximum number currently in use with the
-    # prefix
-    maxnum = -1
-    for basename in os.listdir(rootdir):
-        num = parse_num(basename)
-        if num is not None:
-            maxnum = max(maxnum, num)
-
-    # make the new directory
-    udir = os.path.join(rootdir, prefix + str(maxnum+1))
-    os.mkdir(udir)
-
-    # try to remove the directory at process exit
-    atexit.register(try_remove_dir, udir)
-
-    # prune old directories
-    for basename in os.listdir(rootdir):
-        num = parse_num(basename)
-        if num is not None and num <= (maxnum - keep):
-            d1 = os.path.join(rootdir, basename)
-            try:
-                t1 = os.stat(d1).st_mtime
-                t2 = os.stat(udir).st_mtime
-                if abs(t2-t1) < lock_timeout:
-                    continue   # skip directories still recently used
-            except:
-                pass
-            try_remove_dir(d1)
-    return udir
-
 def enumtempfiles():
-    tempdir = make_numbered_dir()
+    # a private directory with an unpredictable name (a shared, numbered
+    # name in /tmp could be created first by another user), removed at exit
+    import atexit, tempfile
+    tempdir = tempfile.mkdtemp(prefix='bub-n-bros-')
+    atexit.register(try_remove_dir, tempdir)
     i = 0
     while True:
         yield os.path.join(tempdir, 'b%d' % i)

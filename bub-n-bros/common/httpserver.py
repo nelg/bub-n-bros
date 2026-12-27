@@ -69,14 +69,25 @@ def htmlquote(s):
 # HTTP Request Handler
 
 pathloaders = {}
+publicpaths = {}
 
 def canonicalpath(url):
     if url.startswith('/'):
         url = url[1:]
     return url.lower()
 
-def register(url, loader):
-    pathloaders[canonicalpath(url)] = loader
+def register(url, loader, public=False):
+    # A page is served to this computer only, unless it is registered
+    # as 'public': then it is served to everybody.  See MiniHandler.
+    url = canonicalpath(url)
+    pathloaders[url] = loader
+    if public:
+        publicpaths[url] = True
+    else:
+        publicpaths.pop(url, None)
+
+def is_public(url):
+    return canonicalpath(url) in publicpaths
 
 def is_registered(url):
     return canonicalpath(url) in pathloaders
@@ -104,11 +115,42 @@ def fileloader(filename, mimetype=None):
 class HTTPRequestError(Exception):
     pass
 
+# Who may see a page is decided when it is registered, see register().
+# The control page of the game is only for the player at this computer:
+# a web page from elsewhere, open in the same browser, could otherwise
+# send requests to it, even read the answers with DNS rebinding.  The
+# web client of the game (the Java applet) and the pages of the
+# meta-server are public.
+LOCAL_HOSTS = ('127.0.0.1', 'localhost', '[::1]')
+
+def is_local_request(client_address, headers):
+    if client_address[0] not in ('127.0.0.1', '::1'):
+        return False
+    host = (headers.get('host') or '').lower()
+    if host.startswith('['):
+        name = host[:host.find(']') + 1]
+    else:
+        name = host.split(':')[0]
+    return name in LOCAL_HOSTS
+
 class MiniHandler(SimpleHTTPRequestHandler):
+    # a connection that sends nothing must not hang the single-threaded
+    # server (the game loop, or the meta-server) for ever
+    timeout = 10
 
     def send_head(self, query=''):
         addr, host, path, query1, fragment = urllib.parse.urlsplit(self.path)
         path = canonicalpath(path)
+        local = is_local_request(self.client_address, self.headers)
+        if not local:
+            # For the others, everything that is not public is
+            # forbidden, whether there is such a page or not: the
+            # answer does not tell which local pages exist.
+            if path not in publicpaths:
+                if path + '/' in publicpaths:
+                    return self.redirect(path + '/')
+                self.send_error(403)
+                return None
         if path not in pathloaders:
             if path + '/' in pathloaders:
                 return self.redirect(path + '/')
@@ -122,10 +164,18 @@ class MiniHandler(SimpleHTTPRequestHandler):
                 kwds.update(urllib.parse.parse_qs(q))
         loader = pathloaders[path]
         try:
-            # plain dict with lower-case keys, like Python 2's mimetools
-            hdr = dict([(key.lower(), value)
-                        for key, value in self.headers.items()])
-            hdr['remote host'] = self.client_address[0]
+            hdr = self.headers
+            # Pass the client address to the loaders with the headers.
+            # Python 3 rejects the old name 'remote host' (a space is not
+            # valid in a header name, which is also why a client could not
+            # forge it). Drop any X-Remote-Host the client sent, so the
+            # value is always ours.
+            del hdr['X-Remote-Host']
+            hdr['X-Remote-Host'] = self.client_address[0]
+            # for the public pages: does the request come from this
+            # computer?  (also ours, same as above)
+            del hdr['X-Local-Request']
+            hdr['X-Local-Request'] = local and 'yes' or 'no'
             f, ctype = loader(headers=hdr, **kwds)
         except IOError as e:
             self.send_error(404, "I/O error: " + str(e))
@@ -133,19 +183,12 @@ class MiniHandler(SimpleHTTPRequestHandler):
         except HTTPRequestError as e:
             self.send_error(500, str(e))
             return None
-        except:
-            f = StringIO()
+        except Exception:
+            # the details go to the log, not to whoever made the request
             import traceback
-            traceback.print_exc(file=f)
-            sys.stderr.write(f.getvalue())
-            data = htmlquote(f.getvalue())
-            data = data.replace('\n', '<br>\n')
-            # (Python 3's send_error() writes a complete response with a
-            # Content-Length, so build the error page by hand instead)
-            self.send_response(500)
-            self.send_header("Content-type", 'text/html')
-            self.end_headers()
-            return StringIO('<h1>Internal Server Error</h1><hr><p>'+data+'</p>')
+            traceback.print_exc()
+            self.send_error(500)
+            return None
         if ctype is None:
             ctype = self.guess_type(self.translate_path(self.path))
         elif f is None:
