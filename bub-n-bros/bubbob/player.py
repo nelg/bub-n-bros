@@ -1078,11 +1078,13 @@ def scoreboard(reset=0, inplace=0, compresslimittime=0):
         else:
             teamslist[p.team].append((points,p))
             teamspoints[p.team] += points
-    teamslist[0].sort(key=py2key)
-    teamslist[1].sort(key=py2key)
+    # equal points: by player number, so that the rows do not move when
+    # PlayerList is shuffled, and are the same in every run
+    teamslist[0].sort(key=lambda t: (t[0], t[1].pn))
+    teamslist[1].sort(key=lambda t: (t[0], t[1].pn))
     plist.append((teamspoints[0], None, teamslist[0]))
     plist.append((teamspoints[1], None, teamslist[1]))
-    plist.sort(key=py2key)
+    plist.sort(key=lambda t: (t[0], -1 if t[1] is None else t[1].pn))
     x0 = boards.bwidth
     y0 = boards.bheight
     for score, p, t in plist:

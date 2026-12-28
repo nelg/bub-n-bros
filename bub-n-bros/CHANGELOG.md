@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Ties, such as players with equal points on the scoreboard, were broken
+  by memory address, so the same game could come out differently from one
+  run to the next (and `tests/test_timeline.py` failed at random).  On
+  the scoreboard they now go by player number, elsewhere by list order.
+
 ### Network
 
 - Protocol 4, from alexmyczko/bubbros: the server sends each client a
