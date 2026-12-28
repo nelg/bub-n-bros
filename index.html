@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Bub's Brothers 2.5 — updated for today's computers</title>
+<title>The Bub's Brothers 2.6 — updated for today's computers</title>
 <meta name="description" content="The Bub's Brothers, the multiplayer bubble game for up to 10 players, updated for Python 3 with a new single-file client, full screen, sound and music, and ready-made packages.">
 <link rel="icon" type="image/png" href="images/bob.png">
-<link rel="stylesheet" href="css/site.css?v=5">
-<script src="js/lightbox.js?v=5" defer></script>
+<link rel="stylesheet" href="css/site.css?v=6">
+<script src="js/lightbox.js?v=6" defer></script>
 </head>
 <body>
 <header class="site">
@@ -39,12 +39,11 @@
         This is an updated version of
         <a href="https://bub-n-bros.sourceforge.net">The Bub's Brothers</a>
         by Armin Rigo and contributors. <strong>The gameplay is unchanged</strong>:
-        same levels, monsters and bonuses (only the clock bonus is switched
-        off, see <a href="#notes">below</a>). What changed is everything
+        same levels, monsters and bonuses. What changed is everything
         around it, so that it installs and runs easily again.
       </div>
       <div class="buttons">
-        <a class="btn" href="download.html">Download version 2.5.0</a>
+        <a class="btn" href="download.html">Download version 2.6.0</a>
         <a class="btn secondary" href="play/">Play in your browser</a>
         <a class="btn secondary" href="https://bub-n-bros.sourceforge.net">Original website</a>
       </div>
@@ -94,8 +93,8 @@
       </div>
       <div class="card">
         <h3>Sound and music</h3>
-        <p>Sound effects and background music in every client, louder and
-        clearer than before. <kbd>F7</kbd> / <kbd>F8</kbd> change the volume in
+        <p>Sound effects and background music in every client.
+        <kbd>F7</kbd> / <kbd>F8</kbd> change the volume in
         20% steps, <kbd>F9</kbd> mutes. On Linux it plays through PulseAudio
         (or PipeWire), so it appears in your sound settings.</p>
       </div>
@@ -109,8 +108,19 @@
       <div class="card">
         <h3>Python 3</h3>
         <p>The whole game (server, web launcher, Python clients) is ported from
-        Python 2 to Python 3 and tested with Python 3.14. The network protocol is
-        unchanged, so new and old servers and clients still play together.</p>
+        Python 2 to Python 3 and tested with Python 3.14. New and
+        old servers and clients still play together.</p>
+      </div>
+      <div class="card">
+        <h3>Internet games</h3>
+        <p>Games work through home routers, without opening ports for the
+        players. The web launcher lists the Internet games on
+        <code>bubble.aiei.ch</code>, run by Alex Myczko.</p>
+      </div>
+      <div class="card">
+        <h3>Game controllers</h3>
+        <p>Play with a gamepad or joystick in the Python client (pygame):
+        choose its stick and buttons like keys when you pick your four keys.</p>
       </div>
       <div class="card">
         <h3>Still a party game</h3>
@@ -178,18 +188,19 @@
   <section id="notes">
     <h2>Good to know</h2>
     <ul>
-      <li>The rules, levels and graphics are the original ones. The only
-      gameplay difference: the clock bonus is switched off in this version,
-      because it relied on a Python 2 extension.</li>
+      <li>The rules, levels and graphics are the original ones. The clock
+      bonus, switched off in earlier Python 3 versions, is back.</li>
       <li>The downloads are not signed. Windows may say "Windows protected your
       PC" (choose <em>More info</em>, then <em>Run anyway</em>); on macOS,
       open the program the first time with right-click, <em>Open</em>.</li>
       <li>Another project,
       <a href="https://github.com/alexmyczko/bubbros">alexmyczko/bubbros</a>,
-      also seems to be making a new version of The Bub's Brothers. It is
-      separate from this one.</li>
+      is making its own new version of The Bub's Brothers. Many improvements
+      in version 2.6 come from it; the
+      <a href="https://github.com/nelg/bub-n-bros/blob/v2.6.0/bub-n-bros/CHANGELOG.md">changelog</a>
+      lists them.</li>
       <li>Developer documentation (architecture, game engine, making your own
-      levels) is in the <a href="https://github.com/nelg/bub-n-bros/tree/v2.5.0/bub-n-bros/docs">docs folder</a>.</li>
+      levels) is in the <a href="https://github.com/nelg/bub-n-bros/tree/v2.6.0/bub-n-bros/docs">docs folder</a>.</li>
     </ul>
   </section>
 </main>
