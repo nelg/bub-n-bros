@@ -59,7 +59,8 @@ bub-n-bros/
 | `tmp/` | Wall pattern images (`pat*.ppm`) used by the `.py` levels. |
 | `sounds/`, `music/` | WAV files. |
 | `doc/bonus-doc.py` | Generates `doc/bonuses.html` with an image of every bonus. |
-| `statesaver.c`, `statesaver.py` | Deep copy of running generators, used by the clock bonus.  Python 2 only; without it the clock bonus is simply disabled. |
+| `timeline.py` | Going back in time for the clock (Time Machine) bonuses: a checkpoint of the board when play starts, the players' inputs, and a replay up to the moment to go back to. |
+| `statesaver.c`, `statesaver.py` | The Python 2 way of doing it (copying running generators); no longer used. |
 | `test_rnglevel.py`, `save_rnglevel.py` | Check / dump the random level generator. |
 
 ## `common/` – the network game framework

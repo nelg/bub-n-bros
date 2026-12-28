@@ -1,33 +1,20 @@
-"""Choose SDL's audio backend before pygame starts.
+"""SDL settings that must be in place before pygame starts its sound.
 
-SDL (which pygame uses for sound) picks PipeWire first when it is
-running.  On systems where PulseAudio is the sound server and PipeWire
-also runs (for example for screen sharing), PipeWire then plays the
-sound on an output of its own choosing (often HDMI speakers), and the
-game does not appear in the PulseAudio mixer.  When a PulseAudio server
-is reachable, ask SDL to use it.  pipewire-pulse systems are not
-affected: there PulseAudio is PipeWire anyway.
+The name of the game in the system's sound settings (SDL 2 and SDL 3
+hints).  SDL's own choice of audio backend is left alone.
 
-An SDL_AUDIODRIVER set by the user always wins.
+Why this is a module of its own, and not in snd_pygame.Sound.__init__:
+SDL reads these settings once, when its audio starts, and with the
+pygame display driver that happens before the sound driver exists:
+dpy_pygame calls pygame.init(), which also starts pygame.mixer.  So the
+settings must be in the environment before pygame starts, whichever of
+dpy_pygame or snd_pygame is imported first; both call setup() at import
+time.
 """
 
 import os
 
 
-def pulseaudio_running():
-    if os.environ.get('PULSE_SERVER'):
-        return True
-    runtime = os.environ.get('XDG_RUNTIME_DIR')
-    if runtime and os.path.exists(os.path.join(runtime, 'pulse', 'native')):
-        return True
-    # PulseAudio in system mode
-    return (os.path.exists('/run/pulse/native') or
-            os.path.exists('/var/run/pulse/native'))
-
-
 def setup():
-    if not os.environ.get('SDL_AUDIODRIVER') and pulseaudio_running():
-        os.environ['SDL_AUDIODRIVER'] = 'pulseaudio'
-    # the name shown in the sound settings (SDL 2 and SDL 3 hints)
     os.environ.setdefault('SDL_AUDIO_DEVICE_APP_NAME', "The Bub's Brothers")
     os.environ.setdefault('SDL_APP_NAME', "The Bub's Brothers")

@@ -97,6 +97,11 @@ pub struct Game {
     frame: Vec<u8>,
     playingsounds: HashMap<i64, u32>,
     pub frames_received: u64,
+    // protocol 4: the server's UDP port and our token, and when to send it
+    udp_token: Option<(u16, Vec<u8>)>,
+    udp_punch_next: f64,
+    udp_punch_until: f64,
+    now: f64,
 
     // players and keys
     playing: HashMap<i64, PlayState>,
@@ -248,6 +253,7 @@ impl Game {
             dyn_threads: (0..8).map(|_| DynThread::default()).collect(),
             dyn_norepeat: None, frame: Vec::new(), playingsounds: HashMap::new(),
             frames_received: 0,
+            udp_token: None, udp_punch_next: 0.0, udp_punch_until: 0.0, now: 0.0,
             playing: HashMap::new(), keys: BTreeMap::new(), keycodes: HashMap::new(),
             keydefinition: None, playericons: BTreeMap::new(),
             taskbarmode: false, taskbarfree: false, taskbartimeout: None, animated: false,
@@ -256,7 +262,8 @@ impl Game {
         if game.opts.udp_mode == UdpMode::Tcp {
             game.start_udp_over_tcp();
         }
-        game.send(message(CMSG_PROTO_VERSION, &[3.into()]));
+        // 4: we understand MSG_UDP_TOKEN (older servers ignore the number)
+        game.send(message(CMSG_PROTO_VERSION, &[4.into()]));
         Ok(game)
     }
 
@@ -335,6 +342,10 @@ impl Game {
         self.inbuf.drain(..pos);
 
         // UDP frames
+        self.now = time;
+        if self.udp.is_some() {
+            self.udp_punch();
+        }
         let mut latest = None;
         if let Some(udp) = &self.udp {
             let mut buf = vec![0u8; 65536];
@@ -346,6 +357,9 @@ impl Game {
                 }
             }
             for p in packets {
+                if p.first() == Some(&b'.') {
+                    continue; // a control datagram (protocol 4): none used yet
+                }
                 self.udpbytes += p.len() as u64;
                 let frame = if p.len() > 3 && (0x80..0x90).contains(&p[0]) {
                     self.dynamic_decompress(&p)
@@ -429,6 +443,29 @@ impl Game {
         self.udp = None;
     }
 
+    /// Protocol 4: send our token to the server's UDP port, several times
+    /// a second until the first frame comes (a datagram can be lost), then
+    /// now and then (some NATs forget the way in if nothing goes out).
+    fn udp_punch(&mut self) {
+        let (port, token) = match &self.udp_token {
+            Some(t) => t.clone(),
+            None => return,
+        };
+        if self.now < self.udp_punch_next {
+            return;
+        }
+        if let Some(udp) = &self.udp {
+            let mut d = vec![b'.'];
+            d.extend(message(DMSG_TOKEN, &[Value::Bytes(token)]));
+            let _ = udp.send_to(&d, SocketAddr::new(self.server.ip(), port));
+        }
+        self.udp_punch_next = if self.now < self.udp_punch_until && self.udpbytes == 0 {
+            self.now + 0.25
+        } else {
+            self.now + 15.0
+        };
+    }
+
     fn start_playing(&mut self) {
         let port: Value = if self.inline.is_some() {
             Value::Bytes(vec![MSG_INLINE_FRAME])
@@ -436,10 +473,19 @@ impl Game {
             match UdpSocket::bind("0.0.0.0:0") {
                 Ok(s) => {
                     let _ = s.set_nonblocking(true);
-                    // a first packet helps some NATs let the answers through
-                    let _ = s.send_to(b".", self.server);
                     let port = s.local_addr().map(|a| a.port()).unwrap_or(0);
-                    self.udp = Some(s);
+                    if self.udp_token.is_some() {
+                        // protocol 4: the token tells the server where to
+                        // send the frames (through our NAT)
+                        self.udp = Some(s);
+                        self.udp_punch_until = self.now + 5.0;
+                        self.udp_punch_next = 0.0;
+                        self.udp_punch();
+                    } else {
+                        // a first packet helps some NATs let the answers through
+                        let _ = s.send_to(b".", self.server);
+                        self.udp = Some(s);
+                    }
                     Value::Int(port as i64)
                 }
                 Err(e) => {
@@ -478,6 +524,11 @@ impl Game {
                 self.taskbarfree = false;
                 self.taskbartimeout = None;
                 self.keydefinition = None;
+            }
+            MSG_UDP_TOKEN => {
+                if let (Some(port), Some(Value::Bytes(token))) = (int(0), v.get(1)) {
+                    self.udp_token = Some((port as u16, token.clone()));
+                }
             }
             MSG_DEF_KEY => {
                 if let (Some(name), Some(num)) = (v.first(), int(1)) {

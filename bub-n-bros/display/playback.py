@@ -7,6 +7,7 @@ import io, struct, zlib
 import time
 sys.path.insert(0, os.pardir)
 from common.msgstruct import *
+from common.pixmap import decodepixmap, cliprect
 from common import hostchooser
 try:
     from . import modes
@@ -16,6 +17,10 @@ try:
     from .modes import KeyPressed, KeyReleased
 except ImportError:
     from modes import KeyPressed, KeyReleased
+try:
+    from . import caching
+except ImportError:
+    import caching
 
 #import psyco; psyco.full()
 
@@ -23,25 +28,14 @@ SOURCEDIR = os.pardir
 
 
 def loadpixmap(dpy, data, colorkey=None):
-    f = io.BytesIO(data)
-    sig = f.readline().strip()
-    assert sig == b"P6"
-    while 1:
-        line = f.readline().strip()
-        if not line.startswith(b'#'):
-            break
-    wh = line.split()
-    w, h = list(map(int, wh))
-    sig = f.readline().strip()
-    assert sig == b"255"
-    data = f.read()
-    f.close()
+    """The display's pixmap and the image size (w, h)."""
+    w, h, data = decodepixmap(data)     # checks the size
     if colorkey is None:
         colorkey = -1
     elif colorkey < 0:
         r, g, b = struct.unpack("BBB", self.data[:3])
         colorkey = b | (g<<8) | (r<<16)
-    return dpy.pixmap(w, h, data, colorkey)
+    return dpy.pixmap(w, h, data, colorkey), (w, h)
 
 class Icon:
     def __init__(self, bitmap, x_y_w_h, alpha):
@@ -91,13 +85,14 @@ class Playback:
     def buildicons(self):
         bitmaps = {}
         for bmpcode, (data, colorkey) in list(self.defbitmaps.items()):
-            if isinstance(data, bytes):
-                data = zlib.decompress(data)
+            if isinstance(data, bytes):     # inline data, else a file id
+                data = caching.inflate(data)
             else:
                 data = self.deffiles[data]
             bitmaps[bmpcode] = loadpixmap(self.dpy, data, colorkey)
         for icocode, (bmpcode, rect, alpha) in list(self.deficons.items()):
-            self.icons[icocode] = Icon(bitmaps[bmpcode], rect, alpha)
+            pixmap, size = bitmaps[bmpcode]
+            self.icons[icocode] = Icon(pixmap, cliprect(rect, size), alpha)
 
     def go(self, n):
         self.n = n
@@ -159,6 +154,8 @@ class Playback:
         pass
 
     def msg_patch_file(self, fileid, position, data, lendata=None, *rest):
+        if not caching.valid_range(position, len(data)):
+            return
         try:
             s = self.deffiles[fileid]
         except KeyError:
@@ -169,11 +166,16 @@ class Playback:
         self.deffiles[fileid] = s
 
     def msg_zpatch_file(self, fileid, position, data, *rest):
-        data1 = zlib.decompress(data)
+        data1 = caching.inflate(data)
         self.msg_patch_file(fileid, position, data1, len(data), *rest)
 
     def msg_md5_file(self, fileid, filename, position, length, checksum, *rest):
-        fn = os.path.join(SOURCEDIR, tostr(filename))
+        # a recording names game data files; nothing else may be read
+        parts = caching.data_path(tostr(filename))
+        if parts is None or not caching.valid_range(position, length):
+            print('ignoring file %r' % (filename,), file=sys.stderr)
+            return
+        fn = os.path.join(SOURCEDIR, *parts)
         f = open(fn, 'rb')
         f.seek(position)
         data = f.read(length)

@@ -67,6 +67,9 @@ static void pixmap_dealloc(XPixmapObject* pm)
 
 static XPixmapObject* new_pixmap(DisplayObject* self, int w, int h, int withmask)
 {
+  /* X has no empty pixmaps: an empty one (an icon clipped away
+     entirely) is 1x1 in X, and copying it copies nothing */
+  int xw = w > 0 ? w : 1, xh = h > 0 ? h : 1;
   XPixmapObject* pm = PyObject_New(XPixmapObject, &XPixmap_Type);
   if (pm != NULL)
     {
@@ -74,10 +77,10 @@ static XPixmapObject* new_pixmap(DisplayObject* self, int w, int h, int withmask
       pm->dpy = self;
       pm->width = w;
       pm->height = h;
-      pm->handle = XCreatePixmap(self->dpy, self->win, w, h,
+      pm->handle = XCreatePixmap(self->dpy, self->win, xw, xh,
                                  self->visual_info.depth);
       if (withmask)
-        pm->mask = XCreatePixmap(self->dpy, self->win, w, h,
+        pm->mask = XCreatePixmap(self->dpy, self->win, xw, xh,
                                  self->visual_info.depth);
       else
         pm->mask = (Pixmap) -1;
@@ -86,16 +89,41 @@ static XPixmapObject* new_pixmap(DisplayObject* self, int w, int h, int withmask
 }
 
 
+/* the largest side of an image, as in common/pixmap.py; it also keeps
+   3*w*h and the 16-bit block widths in range */
+#define MAX_SIDE        4096
+
+static int bad_size(int w, int h, int least)
+{
+  if (w >= least && h >= least && w <= MAX_SIDE && h <= MAX_SIDE)
+    return 0;
+  PyErr_Format(PyExc_ValueError, "bad image size %dx%d", w, h);
+  return 1;
+}
+
 static void flush(DisplayObject* self)
 {
   XSync(self->dpy, False);
 }
 
+/* XShmAttach() fails asynchronously, with BadAccess, when the X server
+   cannot reach our shared memory (ssh -X, containers with their own IPC
+   namespace).  Xlib's default handler would end the process, so catch
+   it while attaching and fall back to the slower non-shm mode. */
+static int shm_attach_failed;
+
+static int catch_shm_error(Display* dpy, XErrorEvent* ev)
+{
+  shm_attach_failed = 1;
+  return 0;
+}
+
 static int create_shm_image(DisplayObject* self, XImage_Shm* img,
                             int width, int height)
 {
-  int image_size = 4*width*height;
-	
+  int (*old_handler)(Display*, XErrorEvent*);
+  size_t image_size;
+
   if (XShmQueryExtension(self->dpy) == False)
     /* does we have the extension at all? */
     return 0;
@@ -113,11 +141,12 @@ static int create_shm_image(DisplayObject* self, XImage_Shm* img,
     return 0;
   img->m_width = width;
   img->m_height = height;
+  image_size = (size_t) img->m_shm_image->bytes_per_line * height;
 
   /* Create shared memory segment: */
   img->m_shminfo.shmid = shmget(IPC_PRIVATE, image_size, IPC_CREAT|0777);
   if (img->m_shminfo.shmid < 0)
-    return 0;
+    goto fail;
 	
   /* Get memory address to segment: */
   img->m_shminfo.shmaddr = (char *) shmat(img->m_shminfo.shmid, 0, 0);
@@ -125,14 +154,31 @@ static int create_shm_image(DisplayObject* self, XImage_Shm* img,
   /* Mark the segment as destroyable (it will be destroyed when this
      process terminates) */
   shmctl(img->m_shminfo.shmid, IPC_RMID, NULL);
+  if (img->m_shminfo.shmaddr == (char *) -1)
+    goto fail;
 
   /* Tell XServer that it may only read from it and attach to display: */
   img->m_shminfo.readOnly = True;
-  XShmAttach (self->dpy, &img->m_shminfo);
+  XSync(self->dpy, False);
+  shm_attach_failed = 0;
+  old_handler = XSetErrorHandler(catch_shm_error);
+  XShmAttach(self->dpy, &img->m_shminfo);
+  XSync(self->dpy, False);
+  XSetErrorHandler(old_handler);
+  if (shm_attach_failed)
+    {
+      shmdt(img->m_shminfo.shmaddr);
+      goto fail;
+    }
 
   /* Fill the XImage struct: */
   img->m_shm_image->data = img->m_shminfo.shmaddr;
   return 1;
+
+ fail:
+  XDestroyImage(img->m_shm_image);
+  img->m_shm_image = NULL;
+  return 0;
 }
 
 static PyObject* new_display(PyObject* dummy, PyObject* args)
@@ -146,6 +192,10 @@ static PyObject* new_display(PyObject* dummy, PyObject* args)
   self = PyObject_New(DisplayObject, &Display_Type);
   if (self == NULL)
     return NULL;
+  /* display_dealloc() reads these, also when we fail below */
+  self->keyevents = NULL;
+  self->mouseevents = NULL;
+  self->motionevent = NULL;
 
   self->dpy = XOpenDisplay(NULL);
   if (self->dpy == NULL) goto err;
@@ -156,7 +206,7 @@ static PyObject* new_display(PyObject* dummy, PyObject* args)
 
   if (!XMatchVisualInfo(self->dpy, self->default_scr,
                         DefaultDepth(self->dpy,self->default_scr), TrueColor,
-                        &self->visual_info)) goto err2;
+                        &self->visual_info)) goto err;
 
   /* set window attributes */
   memset(&attr, 0, sizeof(attr));
@@ -178,7 +228,7 @@ static PyObject* new_display(PyObject* dummy, PyObject* args)
 		self->visual_info.visual,
 		CWOverrideRedirect | CWBackPixel | CWBackingStore,
 		&attr);
-  if (self->win == (Window) -1) goto err2;
+  if (self->win == (Window) -1) goto err;
 
   self->winw = self->vw = width;
   self->winh = self->vh = height;
@@ -201,7 +251,7 @@ static PyObject* new_display(PyObject* dummy, PyObject* args)
     {
       self->backpixmap = XCreatePixmap(self->dpy, self->root,
                                        width, height, self->visual_info.depth);
-      if (self->backpixmap == (Pixmap) -1) goto err2;
+      if (self->backpixmap == (Pixmap) -1) goto err;
 
       self->gc_and = XCreateGC(self->dpy, self->win, 0, 0);
       self->gc_or = XCreateGC(self->dpy, self->win, 0, 0);
@@ -212,17 +262,12 @@ static PyObject* new_display(PyObject* dummy, PyObject* args)
   
   self->selectinput = StructureNotifyMask | ExposureMask;
   XSelectInput(self->dpy, self->win, self->selectinput);
-  self->keyevents = NULL;
-  self->mouseevents = NULL;
-  self->motionevent = NULL;
 
   flush(self);
   return (PyObject*) self;
 
- err2:
-  XCloseDisplay(self->dpy);
  err:
-  Py_DECREF(self);
+  Py_DECREF(self);   /* display_dealloc() closes self->dpy */
   PyErr_SetString(PyExc_IOError, "cannot open X11 display");
   return NULL;
 }
@@ -293,7 +338,7 @@ static PyObject* display_clear1(DisplayObject* self, PyObject* args)
   return Py_None;
 }
 
-inline void pack_pixel(unsigned char *data, int r, int g, int b,
+static void pack_pixel(unsigned char *data, int r, int g, int b,
 		       int depth, int bytes_per_pixel)
 {
   unsigned short pixel = 0;
@@ -321,7 +366,7 @@ inline void pack_pixel(unsigned char *data, int r, int g, int b,
 	}
       /* else it's on 32 bits. Drop into depth of 32. */
     case 32:
-      *((long *)data) = (r<<16) | (g<<8) | b;
+      *((unsigned int *)data) = (r<<16) | (g<<8) | b;
       break;
     }
 }
@@ -331,11 +376,13 @@ static PyObject* display_pixmap1(DisplayObject* self, PyObject* args)
   int w,h;
   unsigned char* input = NULL;
   Py_ssize_t length;
-  long keycol = -1;
+  int keycol = -1;
 
   if (!checkopen(self))
     return NULL;
-  if (!PyArg_ParseTuple(args, "ii|y#l", &w, &h, &input, &length, &keycol))
+  if (!PyArg_ParseTuple(args, "ii|y#i", &w, &h, &input, &length, &keycol))
+    return NULL;
+  if (bad_size(w, h, 1))
     return NULL;
 
   if (self->shmmode)
@@ -373,9 +420,9 @@ static PyObject* display_pixmap1(DisplayObject* self, PyObject* args)
           int opaque = 0;
           for (x=0; x<w; x++)
             {
-              unsigned int r = input1[0];
-              unsigned int g = input1[1];
-              unsigned int b = input1[2];
+              int r = input1[0];
+              int g = input1[1];
+              int b = input1[2];
               input1 += 3;
               if (((r<<16)|(g<<8)|b) == keycol)
                 opaque = 0;
@@ -413,9 +460,9 @@ static PyObject* display_pixmap1(DisplayObject* self, PyObject* args)
           int opaque = 0;
           for (x=0; x<w; x++)
             {
-              unsigned int r = input[0];
-              unsigned int g = input[1];
-              unsigned int b = input[2];
+              int r = input[0];
+              int g = input[1];
+              int b = input[2];
               input += 3;
               if (((r<<16)|(g<<8)|b) == keycol)
                 opaque = 0;
@@ -778,6 +825,8 @@ static PyObject* display_overlay(DisplayObject* self, PyObject* args,
                             &x, &y, &w, &h, &src, &length1, &srcdata, &length2,
                             &clipx, &clipy, &clipw, &cliph, &alpha) || !data)
         return NULL;
+      if (bad_size(w, h, 1))
+        return NULL;
 
       original_x = x;
       original_y = y;
@@ -999,6 +1048,8 @@ static PyObject* display_getppm1(DisplayObject* self, PyObject* args)
   if (!checkopen(self))
     return NULL;
   if (!PyArg_ParseTuple(args, "(iiii)", &x, &y, &w, &h))
+    return NULL;
+  if (bad_size(w, h, 0))
     return NULL;
   return display_get(self, x, y, w, h);
 }
