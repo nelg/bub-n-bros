@@ -12,6 +12,16 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
+/// The largest file of the game is about 11 MB.  Same limit as in
+/// display/caching.py.
+const MAX_FILE_SIZE: i64 = 64 * 1024 * 1024;
+
+/// May a server send this piece of a file?  The client does not trust it:
+/// the memory for a file grows up to the last position received.
+pub fn valid_range(position: i64, length: i64) -> bool {
+    position >= 0 && length >= 0 && position.saturating_add(length) <= MAX_FILE_SIZE
+}
+
 #[derive(Default)]
 pub struct DataFile {
     /// position -> data
@@ -60,6 +70,9 @@ impl DataFile {
 
     /// Bytes start..end, if they have all been received.
     pub fn slice(&self, start: usize, end: usize) -> Option<Vec<u8>> {
+        if !self.covers(start, end) {
+            return None; // before allocating: the size may come from the server
+        }
         let mut out = vec![0u8; end - start];
         let mut covered = start;
         for (&pos, data) in self.blocks.range(..end) {
@@ -183,5 +196,32 @@ impl DataStore {
         }
         file.pending.retain(|&p| p != position);
         file.blocks.insert(position, data);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_from_a_server_are_checked() {
+        assert!(valid_range(0, 1000));
+        assert!(valid_range(MAX_FILE_SIZE - 1, 1));
+        assert!(!valid_range(MAX_FILE_SIZE, 1));
+        assert!(!valid_range(-1, 10));
+        assert!(!valid_range(0, -10));
+        assert!(!valid_range(i64::MAX, i64::MAX));
+    }
+
+    #[test]
+    fn slices_are_only_of_received_data() {
+        let mut f = DataFile::default();
+        f.blocks.insert(0, vec![1, 2, 3]);
+        f.blocks.insert(3, vec![4, 5]);
+        f.blocks.insert(8, vec![9]);
+        assert_eq!(f.slice(1, 5), Some(vec![2, 3, 4, 5]));
+        assert_eq!(f.slice(8, 9), Some(vec![9]));
+        assert_eq!(f.slice(4, 9), None);
+        assert_eq!(f.slice(0, isize::MAX as usize), None);
     }
 }
