@@ -184,6 +184,11 @@ class Endpoint(unittest.TestCase):
             iwtd, owtd, ewtd = select.select([client.udpsock], [], [], 2)
             self.assertEqual(client.recv_udp(65535), b'frame')
 
+    def test_token_message_without_token(self):
+        # from anybody, before joining: it must not stop the server
+        gamesrv.udp_datagram(datagram(message(DMSG_TOKEN)),
+                             ('127.0.0.1', 5000))
+
     def test_udp_datagram(self):
         # gamesrv.udp_datagram(): which client a datagram is from
         class C:

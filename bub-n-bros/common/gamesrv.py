@@ -936,7 +936,7 @@ def udp_learn(c, addr):
     c.log('udp from %s:%d' % addr)
     c.transport.learn_udp_peer(addr)
 
-def udp_token(addr, token, *rest):
+def udp_token(addr, token=None, *rest):
   c = udp_tokens.get(token)
   if c is not None:
     udp_learn(c, addr)
