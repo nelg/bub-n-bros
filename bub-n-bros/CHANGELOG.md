@@ -1,13 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-
-- Ties, such as players with equal points on the scoreboard, were broken
-  by memory address, so the same game could come out differently from one
-  run to the next (and `tests/test_timeline.py` failed at random).  On
-  the scoreboard they now go by player number, elsewhere by list order.
+## 2.6.0 (2026-12-28)
 
 ### Network
 
@@ -36,7 +29,13 @@
   meta-server's list) stay public.  The cheat page needs
   `BUBBROS_CHEATS=1`.  Error pages no longer show Python tracebacks (they
   go to the log); idle connections time out.
-- From alexmyczko/bubbros, with their tests (`tests/`).
+- The two points above are from alexmyczko/bubbros, with their tests
+  (`tests/`).
+- The Rust client has the same limits: 16 MB for a decompressed message,
+  1 MB for a frame and 64 MB for a file, so a hostile server cannot use
+  up the player's memory.
+- A UDP token message without its token no longer stops the game for
+  everybody (a fault in protocol 4, never in a release).
 
 ### Changed
 
@@ -48,6 +47,17 @@
   and whether your game is listed.  `metaserver/metaserver.py` runs a
   list of your own (with `metaserver/bubbros-metaserver.service` for
   systemd), and drops misbehaving peers.  From alexmyczko/bubbros.
+- Music is streamed while it plays, as the game was designed to do: the
+  pygame and Rust clients no longer ask the server for a whole tune at
+  once (only the web build still does, where the server is in the page).
+- pygame sound: sounds and music play at their own volume instead of
+  being made louder; F7 / F8 / F9 still change the volume and mute.
+- pygame sound: SDL chooses the audio system itself; the client no longer
+  forces PulseAudio.  The sound settings show the game's name.
+- The web pages no longer offer the Java applet, which no browser runs
+  any more.  The game server's page shows the game's address and the
+  commands to join it with the Rust, Python and Java clients, and the
+  goodbye page links to the new and the original website.
 
 ### Added
 
@@ -68,6 +78,10 @@
 
 ### Fixed
 
+- Ties, such as players with equal points on the scoreboard, were broken
+  by memory address, so the same game could come out differently from one
+  run to the next (and `tests/test_timeline.py` failed at random).  On
+  the scoreboard they now go by player number, elsewhere by list order.
 - The `linux` sound driver (OSS, `/dev/dsp`, or `$AUDIODEV`) works on
   Python 3 again: it talks to the device itself instead of through
   `linuxaudiodev`.  It still needs `audioop` (`pip install audioop-lts`
@@ -82,6 +96,36 @@
   cannot be attached (over `ssh -X`, or in a container); a 64-bit buffer
   overflow when drawing on 32-bit-per-pixel screens; image sizes checked.
   From alexmyczko/bubbros.
+
+### Merged pull requests
+
+All of them are on https://github.com/nelg/bub-n-bros/pulls.  "Imported"
+means that the work comes from
+[alexmyczko/bubbros](https://github.com/alexmyczko/bubbros).
+
+- #1 Run the Java client on its own, without a browser (imported)
+- #2 Internet games again: the bubble.aiei.ch meta-server (imported)
+- #3 Security fixes (imported)
+- #4 Protocol 4: games through home routers, transport layer (imported;
+  the Rust client's side is new)
+- #5 X11 display driver fixes (imported)
+- #6 pygame client: game controllers (imported)
+- #7 Native Windows display and sound driver on Python 3 (imported)
+- #8 The Time Machine (clock) bonus is back (imported)
+- #9 OSS sound driver works again (imported)
+- #10 Music: stream it while it plays, no prefetch
+- #11 pygame sound: leave SDL's choice of audio backend alone
+- #12 #2 to #9, #11 and #14 merged together; sounds at their own volume;
+  no Java applet in the web pages
+- #13 Rust client: limit the data a server can send
+- #14 Server: a UDP message without its token no longer freezes the game
+- #15 Break ties without memory addresses (random Time Machine test
+  failures)
+
+### Thanks
+
+To the people of alexmyczko/bubbros whose work was imported: Juan Manuel
+Méndez Rey, anzz1, and Alex Myczko, who also runs the meta-server.
 
 ## 2.5.0 (2026-12-02)
 

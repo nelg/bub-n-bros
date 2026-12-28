@@ -16,12 +16,17 @@ import os, sys, runpy
 
 # Standard modules used by the game.  The game's own modules are bundled
 # as data (they are loaded by path), so PyInstaller cannot see what they
-# import: list it here so that it is included.
+# import: list it here so that it is included
+# (tests/test_packaged_imports.py checks that nothing is missing).
 import socket, select, struct, zlib, hashlib, random, math, time, getopt
 import gzip, io, errno, traceback, tempfile, types, collections, string
 import colorsys, array, wave, copy, weakref, _thread, threading, pdb
+import queue, socketserver, re, ast, atexit, secrets, shutil, builtins
+import importlib, signal
 if sys.platform == 'win32':
     import ctypes
+else:
+    import resource
 import http.server, urllib.parse, html.entities
 
 
