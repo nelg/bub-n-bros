@@ -27,7 +27,7 @@
 %global others %(for v in python server-portable portable; do [ $v = %{variant} ] || printf 'bubbros-%%s ' $v; done)
 
 Name:           bubbros-%{variant}
-Version:        2.5.0
+Version:        2.6.0
 Release:        1%{?dist}
 License:        MIT AND Artistic-2.0
 URL:            https://github.com/nelg/bub-n-bros
@@ -138,6 +138,10 @@ done
 %endif
 
 %changelog
+* Mon Dec 28 2026 Glen Ogilvie <nelg@users.noreply.github.com> - 2.6.0-1
+- games through home routers (protocol 4), the bubble.aiei.ch list of
+  Internet games, game controllers, the clock bonus, security fixes
+
 * Wed Dec 02 2026 Glen Ogilvie <nelg@users.noreply.github.com> - 2.5.0-1
 - the Rust client in a web browser (built separately, see rust-client/web)
 

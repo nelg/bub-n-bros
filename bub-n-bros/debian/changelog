@@ -1,3 +1,11 @@
+bubbros (2.6.0-1) unstable; urgency=medium
+
+  * New upstream release: games through home routers (protocol 4),
+    the bubble.aiei.ch list of Internet games, game controllers, the clock
+    bonus, security fixes.
+
+ -- Glen Ogilvie <nelg@users.noreply.github.com>  Mon, 28 Dec 2026 13:45:00 +1300
+
 bubbros (2.5.0-1) unstable; urgency=medium
 
   * New upstream release: the Rust client also runs in a web browser.
